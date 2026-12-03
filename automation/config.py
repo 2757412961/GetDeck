@@ -83,6 +83,15 @@ def load_profile(path=None):
             raise ValueError("Invalid control point")
     if value["selfPhaseColor"] not in ("blue", "red"):
         raise ValueError("selfPhaseColor must be blue or red")
+    for key, cells in value.get("slots", {}).items():
+        if key not in value["regions"] or not isinstance(cells, list):
+            raise ValueError("Invalid fitted slots")
+        for cell in cells:
+            points = cell.get("polygon", [])
+            center = cell.get("center", [])
+            if len(points) < 4 or len(center) != 2 or any(len(p) != 2 or any(not 0 <= x <= 1 for x in p) for p in points) \
+                    or any(not 0 <= x <= 1 for x in center):
+                raise ValueError("Invalid fitted slot geometry")
     return value
 
 
@@ -98,6 +107,9 @@ def crop(image, rect):
 
 def zone_at(box, shape, profile):
     x, y = (box[0] + box[2]) / (2 * shape[1]), (box[1] + box[3]) / (2 * shape[0])
+    for region, cells in profile.get("slots", {}).items():
+        if any(point_in_polygon(x, y, cell["polygon"]) for cell in cells):
+            return region
     # Specific shared/field/pile regions take precedence over broader row rectangles.
     priority = (*SHARED_REGIONS, "selfField", "opponentField", "selfGrave", "selfBanished",
                 "opponentGrave", "opponentBanished", "hand", "selfSpell", "opponentSpell", "selfMonster", "opponentMonster")
@@ -116,7 +128,21 @@ def classify_zone(box, shape, profile):
         left, _, right, _ = profile["regions"][region]
         x = (box[0] + box[2]) / (2 * shape[1])
         slot = min(5, max(1, int((x - left) / (right - left) * 5) + 1))
+        cells = profile.get("slots", {}).get(region, [])
+        if cells:
+            slot = min(cells, key=lambda c: abs(c["center"][0] - x))["index"]
     elif region in SHARED_REGIONS:
         slot = "left" if region == "extraMonsterLeft" else "right"
     return {"region": region, "controller": controller, "zone": zone, "slot": slot,
             "shared": region in SHARED_REGIONS}
+
+
+def point_in_polygon(x, y, polygon):
+    inside = False
+    previous = polygon[-1]
+    for current in polygon:
+        ax, ay = previous; bx, by = current
+        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+            inside = not inside
+        previous = current
+    return inside

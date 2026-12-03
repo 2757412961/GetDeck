@@ -65,7 +65,8 @@ class LayoutTests(unittest.TestCase):
         preview = render_layout(image, result)
         self.assertEqual(preview.shape, image.shape)
         self.assertFalse(image.any())
-        self.assertTrue(preview.any())
+        self.assertFalse(preview.any())  # No evidence must not produce precise-looking boxes.
+        self.assertTrue(render_layout(image, result, show_auxiliary=True).any())
 
     def test_model_failure_is_reported_and_does_not_mark_layout_calibrated(self):
         with patch("automation.vision.OCR", side_effect=RuntimeError("OCR unavailable")), \

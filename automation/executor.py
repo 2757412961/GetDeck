@@ -135,8 +135,11 @@ class Executor:
         image = self.frame()
         l, t, r, b = pixels(self.profile["regions"][region], image.shape)
         # Choose only an empty, visibly highlighted legal placement zone.
-        for i in range(5):
-            x, y = l + (i + 0.5) * (r - l) / 5, (t + b) / 2
+        cells = self.profile.get("slots", {}).get(region, [])
+        positions = [(c["center"][0] * image.shape[1], c["center"][1] * image.shape[0]) for c in cells]
+        if not positions:
+            positions = [(l + (i + 0.5) * (r - l) / 5, (t + b) / 2) for i in range(5)]
+        for x, y in positions:
             if any(box[0] <= x <= box[2] and box[1] <= y <= box[3] for instance, box in self.tracker.positions.items()
                    if self.tracker.card(instance)["zone"] == ("monster" if region == "selfMonster" else "spell")):
                 continue

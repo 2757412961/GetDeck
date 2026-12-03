@@ -148,6 +148,7 @@ class BoardTests(unittest.TestCase):
     def test_opponent_occupancy_stops_execution_before_any_menu_probe(self):
         from automation.runtime import run
         profile = load_profile(); profile["calibrated"] = True
+        profile["layout"] = {"items": {k: {"source": "manual"} for k in ("extraDeck", "phaseButton", "selfMonster", "selfSpell")}}
         frame = {"stable": True, "cards": [entry("opponentSpell", None)],
                  "hud": {"selfLp": 8000, "opponentLp": 8000, "turnNumber": 1,
                          "turnPlayer": "self", "phase": "main1", "chainPending": False, "winner": None}}

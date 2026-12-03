@@ -7,6 +7,7 @@ from .executor import Executor
 from .tracker import Tracker, candidates
 from .vision import Vision, write_report
 from .window import GameWindow
+from .layout import unverified_targets
 
 
 def run(profile, title, output, execute=False, max_frames=0):
@@ -14,6 +15,8 @@ def run(profile, title, output, execute=False, max_frames=0):
     window = GameWindow(title, profile)
     if execute and profile["calibrated"] is not True:
         raise RuntimeError("先运行 calibrate 并保存校准配置，再启用 --execute")
+    if execute and unverified_targets(profile):
+        raise RuntimeError("点击目标尚未获得定位证据，请重新校准：" + ", ".join(unverified_targets(profile)))
     if execute and list(window.geometry()[2:]) != profile["referenceSize"]:
         raise RuntimeError("游戏区域尺寸与校准配置不一致；请恢复尺寸或重新校准")
     tracker = Tracker(strict_start=execute)

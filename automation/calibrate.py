@@ -8,7 +8,7 @@ def calibrate(image, profile, destination):
     from tkinter import ttk, messagebox
     from PIL import Image, ImageTk
     import cv2
-    from .layout import detect_layout, render_layout
+    from .layout import detect_layout, render_layout, unverified_targets
 
     original = image
     viewport_image = image
@@ -16,8 +16,8 @@ def calibrate(image, profile, destination):
     scale = min(1200 / image.shape[1], 740 / image.shape[0], 1)
     selected = tk.StringVar(value="viewport")
     keys = ["viewport"] + list(profile["regions"]) + list(profile["points"])
-    ttk.Label(root, text="只需框选游戏画面并点“使用游戏区域”；程序自动定位其余区域，预览后保存。偏差区域可从下拉框选择调整。").pack()
-    status = tk.StringVar(value="橙色：模板推算；绿色：画面定位；青色：手动调整。")
+    ttk.Label(root, text="框选游戏画面后，程序匹配实际格子边缘；实线为观测，虚线为棋盘拟合，未定位的点击目标需手动校准。").pack()
+    status = tk.StringVar(value="绿色实线：实际边缘；青色虚线：拟合格子。搜索范围仅在选中时显示。")
     ttk.Label(root, textvariable=status, wraplength=1100).pack()
     reviewed = tk.BooleanVar(value=False)
     picker = ttk.Combobox(root, values=keys, textvariable=selected, state="readonly")
@@ -30,7 +30,7 @@ def calibrate(image, profile, destination):
     def render():
         nonlocal photo, scale
         scale = min(1200 / viewport_image.shape[1], 740 / viewport_image.shape[0], 1)
-        preview = render_layout(viewport_image, profile, show_auxiliary=selected.get() in ("detail", "dialog")) if viewport_applied else viewport_image
+        preview = render_layout(viewport_image, profile, selected_region=selected.get()) if viewport_applied else viewport_image
         im = Image.fromarray(cv2.cvtColor(preview, cv2.COLOR_BGR2RGB))
         photo = ImageTk.PhotoImage(im.resize((round(im.width * scale), round(im.height * scale))))
         canvas.config(width=photo.width(), height=photo.height()); canvas.delete("all")
@@ -62,6 +62,7 @@ def calibrate(image, profile, destination):
         reviewed.set(False)
         if key != "viewport" and "layout" in profile:
             profile["layout"]["items"][key] = {"source": "manual", "confidence": 1.0}
+            profile.get("slots", {}).pop(key, None)
             render()
 
     def use_viewport():
@@ -83,10 +84,11 @@ def calibrate(image, profile, destination):
             touched.update(profile["regions"]); touched.update(profile["points"])
         viewport_applied = True
         reviewed.set(False)
-        detected = sum(v["source"] != "template" for v in profile["layout"]["items"].values())
-        status.set(f"已自动生成布局，{detected} 项有画面证据。橙色为模板推算，请核对后保存。"
-                   if profile["layout"]["landscape"] else "非标准横屏：请手动调整其余区域，再保存。")
-        selected.set("hand"); render()
+        pending = unverified_targets(profile)
+        grid = profile["layout"]["grid"]
+        message = f"用 {len(grid['anchors'])} 个实际格子边缘完成拟合。" if grid["verified"] else "格子边缘不足，尚未完成棋盘拟合。"
+        status.set(message + ("待手动校准：" + ", ".join(pending) if pending else "请核对格子与控制点后保存。"))
+        selected.set(pending[0] if pending else "hand"); render()
 
     def reset_viewport():
         nonlocal viewport_image, viewport_applied, last, start
@@ -104,6 +106,10 @@ def calibrate(image, profile, destination):
         required = set(keys) - {"detail"}
         if not required.issubset(touched):
             messagebox.showerror("尚未完成", "还需校准：" + ", ".join(sorted(required - touched))); return
+        pending = unverified_targets(profile)
+        if pending:
+            selected.set(pending[0]); render()
+            messagebox.showinfo("定位证据不足", "这些点击目标尚未准确定位，请调整：" + ", ".join(pending)); return
         if not reviewed.get():
             messagebox.showinfo("检查预览", "请先核对预览区域，并勾选下方的布局确认项"); return
         profile["calibrated"] = True
