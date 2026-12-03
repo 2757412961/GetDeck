@@ -37,6 +37,30 @@ python -m venv .venv-automation
 
 也可以双击 `automation/Start-GetDeck.cmd`。首次运行前须按上方步骤安装依赖；本次开发环境已经装好。Node 工作进程不会额外弹出控制台窗口。
 
+### Windows EXE 便携版
+
+在 Windows x64 开发环境中准备好上方 Python 虚拟环境与 Node.js，执行：
+
+```powershell
+.\automation\build-exe.ps1
+# 已安装依赖时可跳过 pip 安装
+.\automation\build-exe.ps1 -SkipInstall
+```
+
+产物为 `dist/GetDeck/GetDeck.exe`。分发时复制整个 `dist/GetDeck` 文件夹，保留旁边的 `_internal` 文件夹；接收电脑无需安装 Python 或 Node.js。这里使用 PyInstaller 文件夹模式，包内包含 Qt、CPU 推理库、YOLO 模型、OCR 模型、卡牌数据库、WASM 和构建机上的 Node 运行时。构建脚本会提前准备 OCR 模型，运行识别无需再次下载模型。升级 Node 或依赖后重新构建即可。
+
+打包版校准、运行记录与启动日志存放在 `%LOCALAPPDATA%/GetDeck`，不写入程序资源目录。源码运行仍使用 `automation/local`。打包不会改变原型识别能力，也不会自动开始点击。
+
+可从任意工作目录运行离线自检，验证 Qt、YOLO、OCR、WASM 匹配进程和策略进程，不连接游戏、不发送输入：
+
+```powershell
+.\dist\GetDeck\GetDeck.exe --self-test C:\Temp\GetDeckCheck
+# 可选：使用真实截图代替空白测试图
+.\dist\GetDeck\GetDeck.exe --self-test C:\Temp\GetDeckCheck --image C:\Temp\duel.png
+```
+
+成功时输出目录含 `result.json`（`ok: true`）和 `window.png`，失败时输出 `error.txt`。便携版采用无控制台窗口入口，启动异常写入 `%LOCALAPPDATA%/GetDeck/application.log`。
+
 桌面版操作流程：
 
 1. 选择“导入截图”进行离线操作，或刷新窗口列表、选择模拟器并获取画面。获取画面前有 5 秒切回模拟器；按窗口句柄精确选择目标，支持同标题窗口。

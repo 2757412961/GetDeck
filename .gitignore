@@ -47,3 +47,4 @@ plan.md
 automation/local/
 __pycache__/
 *.pyc
+/dist/

@@ -1,8 +1,13 @@
 import copy
 import json
+import os
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+# Packaged resources may live in a read-only installation directory.
+DATA_DIR = (Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "GetDeck"
+            if getattr(sys, "frozen", False) else ROOT / "automation/local")
 DEFAULT = {
     "version": 2, "calibrated": False, "referenceSize": [1920, 1080],
     "viewport": [0, 0, 1, 1], "selfPhaseColor": "blue",

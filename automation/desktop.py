@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QHeaderView, QListWidget, QPlainTextEdit, QFileDialog, QGroupBox, QAbstractItemView, QScrollArea,
 )
 
-from .config import ROOT, load_profile, validate_profile
+from .config import DATA_DIR, load_profile, validate_profile
 from .layout import detect_layout, unverified_targets
 from .desktop_model import CalibrationModel
 from .desktop_view import BoardView
@@ -73,7 +73,7 @@ class ConsoleWindow(QMainWindow):
         self.setMinimumSize(1080, 760)
         self.model = CalibrationModel(profile)
         self.current_image = None; self.result = {}; self.session = None
-        self.profile_path = ROOT / "automation/local/profile.json"
+        self.profile_path = DATA_DIR / "profile.json"
         self._threads = set(); self._closing = False; self._failed_session = False
         self._busy_tags = set(); self._last_log = None
         self.completed_steps = set()
@@ -455,7 +455,7 @@ class ConsoleWindow(QMainWindow):
         for index, (_, title) in enumerate(STEPS):
             self.steps.item(index).setText(f"{index + 1:02d}  {title}")
             self.steps.item(index).setForeground(QColor("#94a7c1"))
-        self.session = SessionThread(self.model.profile, target, ROOT / "automation/local/desktop-run", execute, self)
+        self.session = SessionThread(self.model.profile, target, DATA_DIR / "desktop-run", execute, self)
         self.session.frame.connect(self.on_frame); self.session.event.connect(self.on_event)
         self.session.failed.connect(self.session_failed); self.session.finished.connect(self.thread_finished)
         self._threads.add(self.session)

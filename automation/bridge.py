@@ -7,11 +7,16 @@ import threading
 from .config import ROOT
 
 
+def node_executable():
+    bundled = ROOT / "runtime/node.exe"
+    return str(bundled) if bundled.is_file() else "node"
+
+
 class NodeBridge:
     def __init__(self, script, timeout=60):
         self.timeout = timeout
         self.process = subprocess.Popen(
-            ["node", str(ROOT / script)], cwd=ROOT, stdin=subprocess.PIPE,
+            [node_executable(), str(ROOT / script)], cwd=ROOT, stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=None, encoding="utf-8", bufsize=1,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
