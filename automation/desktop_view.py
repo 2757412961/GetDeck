@@ -2,7 +2,7 @@ import copy
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal, QPointF, QRectF
-from PySide6.QtGui import QColor, QImage, QPixmap, QPen, QPolygonF, QPainter
+from PySide6.QtGui import QColor, QImage, QPixmap, QPen, QPolygonF, QPainter, QFont
 from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QGraphicsPolygonItem
 
 from .presentation import REGIONS
@@ -49,7 +49,7 @@ class BoardView(QGraphicsView):
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setTransformationAnchor(self.ViewportAnchor.AnchorUnderMouse)
         self.setBackgroundBrush(QColor("#10151f"))
-        self.setMinimumSize(540, 320)
+        self.setMinimumSize(480, 180)
         self.setFrameShape(self.Shape.NoFrame)
         self.setDragMode(self.DragMode.ScrollHandDrag)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -77,7 +77,7 @@ class BoardView(QGraphicsView):
     def redraw(self):
         self.scene().clear(); self._rubber = None; self._cards = []
         if self.image is None:
-            text = self.scene().addSimpleText("连接模拟器或打开一张截图\n\n实时观察、格子校准和运行日志将在这里显示")
+            text = self.scene().addSimpleText("连接模拟器或导入一张截图\n\n在这里查看双方牌桌与手牌", QFont("Microsoft YaHei UI", 18))
             text.setBrush(QColor("#7890ae"))
             self.scene().setSceneRect(0, 0, 800, 450)
             bounds = text.boundingRect(); text.setPos((800 - bounds.width()) / 2, (450 - bounds.height()) / 2)
@@ -115,7 +115,7 @@ class BoardView(QGraphicsView):
                     text.setBrush(QColor("#ffffff")); text.setPos(l, max(0, t - 22)); text.setZValue(4)
 
     def fit_image(self):
-        if self.image is not None:
+        if not self.sceneRect().isEmpty():
             self.fit_enabled = True
             self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 

@@ -9,7 +9,7 @@ from PySide6.QtGui import QFont, QFontDatabase, QColor, QCloseEvent
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QCheckBox, QSplitter, QTabWidget, QTableWidget, QTableWidgetItem,
-    QHeaderView, QListWidget, QPlainTextEdit, QFileDialog, QGroupBox, QAbstractItemView,
+    QHeaderView, QListWidget, QPlainTextEdit, QFileDialog, QGroupBox, QAbstractItemView, QScrollArea,
 )
 
 from .config import ROOT, load_profile, validate_profile
@@ -20,26 +20,48 @@ from .desktop_workers import TaskThread, SessionThread
 from .presentation import REGIONS, STEPS, PHASES, label_step, event_text
 
 STYLE = """
-QMainWindow, QWidget { background: #111722; color: #dce5f3; font-size: 13px; }
-QLabel#brand { font-size: 24px; font-weight: 700; color: #f5f8ff; }
-QLabel#muted { color: #8e9db4; }
-QLabel#status { background: #203247; color: #87c7ff; border-radius: 8px; padding: 7px 14px; }
-QPushButton { background: #253247; border: 1px solid #35465f; border-radius: 6px; padding: 7px 12px; }
-QPushButton:hover { background: #324660; }
-QPushButton:disabled { color: #607087; background: #1a2331; border-color: #253044; }
-QPushButton#primary { background: #2464c4; border-color: #4185e8; color: white; }
-QPushButton#stop { background: #592e36; border-color: #8d4452; color: #ffb0b4; }
-QPushButton#primary:disabled, QPushButton#stop:disabled { background: #1a2331; border-color: #253044; color: #607087; }
-QComboBox { background: #1b2637; border: 1px solid #35465f; padding: 6px; border-radius: 5px; }
-QGroupBox { border: 1px solid #2b394e; border-radius: 8px; margin-top: 13px; padding: 12px 8px 8px; }
-QGroupBox::title { subcontrol-origin: margin; left: 12px; color: #aebed4; }
-QTableWidget, QListWidget, QPlainTextEdit { background: #151e2c; border: 1px solid #2b394e; border-radius: 5px; }
-QTableWidget::item, QListWidget::item { padding: 5px; }
-QHeaderView::section { background: #1c2a3e; color: #97acc8; border: 0; padding: 5px; }
-QTabWidget::pane { border: 0; }
-QTabBar::tab { background: #1c2636; color: #9fb1c9; padding: 7px 12px; }
-QTabBar::tab:selected { color: white; background: #2b4466; }
-QSplitter::handle { background: #253247; }
+QWidget { color: #dce6f2; font-size: 13px; font-family: 'Microsoft YaHei UI'; }
+QMainWindow, QWidget#root { background: #0c1320; }
+QLabel { background: transparent; }
+QLabel#brand { font-size: 25px; font-weight: 700; color: #f3f7ff; }
+QLabel#muted { color: #8295ad; }
+QLabel#section { font-size: 16px; font-weight: 600; color: #edf4ff; }
+QLabel#status { background: #17362f; color: #77dfbb; border: 1px solid #245549; border-radius: 13px; padding: 7px 16px; }
+QLabel#notice { background: #172b42; color: #b5d5f7; border: 1px solid #28425f; border-radius: 8px; padding: 10px 14px; }
+QLabel#hud { background: #121e30; color: #aabfd8; border-radius: 6px; padding: 10px; }
+QGroupBox { background: #131f30; border: 1px solid #26364b; border-radius: 10px; margin-top: 0; padding: 0; }
+QGroupBox#step { background: #152438; border: 1px solid #2b405b; padding: 6px 10px; }
+QScrollArea { background: transparent; border: none; }
+QWidget#calibrationEditor { background: #131f30; }
+QPushButton { background: #203149; border: 1px solid #334a65; border-radius: 7px; padding: 8px 14px; font-weight: 500; }
+QPushButton:hover { background: #2c4462; border-color: #6284ab; }
+QPushButton:pressed { background: #152c45; }
+QPushButton:disabled { color: #5a6d85; background: #182334; border-color: #25344a; }
+QPushButton#primary { background: #4389ef; color: #ffffff; border-color: #66a1f5; }
+QPushButton#primary:hover { background: #5a9afa; }
+QPushButton#execute { background: #225f50; color: #b5f4dc; border-color: #398a73; }
+QPushButton#stop { background: #38252f; border-color: #62404e; color: #f2abb6; }
+QPushButton#primary:disabled, QPushButton#execute:disabled, QPushButton#stop:disabled { background: #182334; border-color: #25344a; color: #5a6d85; }
+QPushButton#quiet { background: transparent; color: #9cb4d1; border-color: #2a405a; }
+QComboBox { background: #0e1929; border: 1px solid #304760; padding: 8px 10px; border-radius: 6px; min-height: 18px; }
+QComboBox::drop-down { border: none; width: 24px; }
+QComboBox QAbstractItemView { background: #1a2b41; selection-background-color: #30527a; }
+QCheckBox { spacing: 7px; color: #a9bdd5; background: transparent; }
+QCheckBox::indicator { width: 14px; height: 14px; border-radius: 4px; border: 1px solid #526d8b; background: #0e1929; }
+QCheckBox::indicator:checked { background: #4389ef; border-color: #72adff; image: none; }
+QTableWidget, QListWidget, QPlainTextEdit { background: #101b2b; border: 1px solid #25364d; border-radius: 7px; alternate-background-color: #152337; }
+QTableWidget::item, QListWidget::item { padding: 8px 4px; border-bottom: 1px solid #1d2d42; }
+QTableWidget::item:selected, QListWidget::item:selected { background: #254364; color: #eaf4ff; }
+QHeaderView::section { background: #192a40; color: #8fa8c7; border: 0; padding: 9px 4px; }
+QTabWidget::pane { border: none; background: transparent; }
+QTabBar::tab { background: transparent; color: #879ebc; padding: 10px 12px; border-bottom: 2px solid #25364b; }
+QTabBar::tab:selected { color: #85b9ff; border-bottom: 2px solid #5c9df5; }
+QTabBar::tab:hover { color: #d9eaff; }
+QSplitter::handle { background: #0c1320; width: 10px; }
+QScrollBar:vertical { background: #101b2b; width: 8px; }
+QScrollBar::handle:vertical { background: #36516e; border-radius: 4px; min-height: 24px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QToolTip { background: #20344e; color: #e7f0fc; border: 1px solid #496586; padding: 6px; }
 """
 
 
@@ -60,48 +82,42 @@ class ConsoleWindow(QMainWindow):
         self._refresh_calibration()
 
     def _build(self):
-        root = QWidget(); self.setCentralWidget(root)
-        outer = QVBoxLayout(root); outer.setContentsMargins(18, 14, 18, 14); outer.setSpacing(10)
+        root = QWidget(); root.setObjectName("root"); self.setCentralWidget(root)
+        outer = QVBoxLayout(root); outer.setContentsMargins(24, 20, 24, 18); outer.setSpacing(14)
         header = QHBoxLayout()
-        brand = QLabel("GetDeck Local"); brand.setObjectName("brand"); header.addWidget(brand)
-        subtitle = QLabel("本地识别 · 场面校准 · 霍普 FTK"); subtitle.setObjectName("muted"); header.addWidget(subtitle)
-        header.addStretch(); self.status = QLabel("未连接 · 仅观察"); self.status.setObjectName("status"); header.addWidget(self.status)
+        titles = QVBoxLayout(); titles.setSpacing(3)
+        brand = QLabel("GetDeck  /  对局工作台"); brand.setObjectName("brand"); titles.addWidget(brand)
+        subtitle = QLabel("MASTER DUEL   ·   本地运行   ·   霍普 FTK"); subtitle.setObjectName("muted"); titles.addWidget(subtitle)
+        header.addLayout(titles); header.addStretch()
+        self.status = QLabel("未连接 · 仅观察"); self.status.setObjectName("status"); header.addWidget(self.status)
         outer.addLayout(header)
-        controls = QHBoxLayout()
-        controls.addWidget(QLabel("模拟器"))
-        self.windows = QComboBox(); self.windows.setMinimumWidth(230); self.windows.addItem("请选择目标窗口", None); controls.addWidget(self.windows, 1)
-        self.refresh_button = self._button("刷新窗口", self.refresh_windows, controls)
-        self.capture_button = self._button("获取窗口画面", self.capture_window, controls)
-        self.open_button = self._button("打开截图", self.open_image, controls)
-        self.load_button = self._button("载入校准", self.load_calibration, controls)
-        outer.addLayout(controls)
-        actions = QHBoxLayout()
-        self.observe_button = self._button("开始观察", lambda: self.start_session(False), actions, "primary")
-        self.execute_button = self._button("启用执行", lambda: self.start_session(True), actions)
-        self.pause_button = self._button("暂停", self.pause_session, actions)
-        self.pause_button.setToolTip("仅在安全边界暂停；执行动作中暂停会中止流程，需人工检查")
-        self.stop_button = self._button("停止 · F8", self.stop_session, actions, "stop")
-        actions.addStretch()
-        self.hud = QLabel("回合 —    阶段 —    我方 LP —    对方 LP —"); actions.addWidget(self.hud)
-        outer.addLayout(actions)
-        self.notice = QLabel("请选择模拟器，或打开截图进行离线校准。程序不会自动启动鼠标操作。")
-        self.notice.setWordWrap(True); self.notice.setObjectName("muted"); outer.addWidget(self.notice)
 
-        vertical = QSplitter(Qt.Orientation.Vertical)
-        horizontal = QSplitter(Qt.Orientation.Horizontal)
-        preview = QWidget(); preview_layout = QVBoxLayout(preview); preview_layout.setContentsMargins(0, 0, 8, 0)
+        workflow = QHBoxLayout(); workflow.setSpacing(12)
+        self.workflow_details = []
+        for title, detail in (("01   获取画面", "选择模拟器窗口，或导入游戏截图"),
+                              ("02   校准牌桌", "框选游戏区域，核对双方场地"),
+                              ("03   观察与执行", "先确认识别结果，再开始自动操作")):
+            card = QGroupBox(); card.setObjectName("step"); box = QVBoxLayout(card); box.setSpacing(5)
+            heading = QLabel(title); heading.setObjectName("section"); box.addWidget(heading)
+            label = QLabel(detail); label.setObjectName("muted"); box.addWidget(label)
+            self.workflow_details.append(label); workflow.addWidget(card, 1)
+        outer.addLayout(workflow)
+
+        source = QGroupBox(); controls = QHBoxLayout(source); controls.setContentsMargins(12, 10, 12, 10)
+        controls.addWidget(QLabel("画面来源"))
+        self.windows = QComboBox(); self.windows.setMinimumWidth(220); self.windows.addItem("选择模拟器窗口…", None); controls.addWidget(self.windows, 1)
+        self.refresh_button = self._button("刷新", self.refresh_windows, controls, "quiet")
+        self.capture_button = self._button("获取画面", self.capture_window, controls)
+        self.open_button = self._button("导入截图", self.open_image, controls, "quiet")
+        outer.addWidget(source)
+
+        horizontal = QSplitter(Qt.Orientation.Horizontal); horizontal.setChildrenCollapsible(False)
+        preview = QGroupBox(); preview_layout = QVBoxLayout(preview); preview_layout.setContentsMargins(14, 12, 14, 12); preview_layout.setSpacing(10)
         tools = QHBoxLayout()
-        self.viewport_button = self._button("框选游戏画面", self.select_viewport, tools)
-        self.layout_button = self._button("自动定位", self.auto_layout, tools)
-        self.analyze_button = self._button("识别当前画面", self.analyze_image, tools)
-        self._button("适应窗口", lambda: self.view.fit_image(), tools)
-        tools.addStretch()
-        self.grid_toggle = QCheckBox("格子"); self.grid_toggle.setChecked(True)
-        self.grid_toggle.setToolTip("绿色实线：实际边缘；青色虚线：拟合；黄色实线：手动校准")
-        self.cards_toggle = QCheckBox("卡框"); self.cards_toggle.setChecked(True)
-        self.names_toggle = QCheckBox("卡名")
-        for toggle in (self.grid_toggle, self.cards_toggle, self.names_toggle):
-            tools.addWidget(toggle); toggle.toggled.connect(self.update_overlays)
+        label = QLabel("游戏画面"); label.setObjectName("section"); tools.addWidget(label); tools.addStretch()
+        self.viewport_button = self._button("① 框选游戏", self.select_viewport, tools, "quiet")
+        self.layout_button = self._button("② 定位牌桌", self.auto_layout, tools, "quiet")
+        self.analyze_button = self._button("③ 识别卡片", self.analyze_image, tools, "primary")
         preview_layout.addLayout(tools)
         self.view = BoardView(); self.view.set_mode("browse")
         self.view.rectangle_selected.connect(self.on_rectangle)
@@ -109,57 +125,96 @@ class ConsoleWindow(QMainWindow):
         self.view.slot_changed.connect(self.on_slot, Qt.ConnectionType.QueuedConnection)
         self.view.card_selected.connect(self.show_card)
         preview_layout.addWidget(self.view, 1)
-        self.image_info = QLabel("尚无画面  ·  滚轮缩放，浏览模式可拖动画面")
-        self.image_info.setObjectName("muted"); preview_layout.addWidget(self.image_info)
+        overlays = QHBoxLayout()
+        self.grid_toggle = QCheckBox("牌桌格子"); self.grid_toggle.setChecked(True)
+        self.grid_toggle.setToolTip("绿色实线：实际边缘；青色虚线：拟合；黄色实线：手动校准")
+        self.cards_toggle = QCheckBox("卡片位置"); self.cards_toggle.setChecked(True)
+        self.names_toggle = QCheckBox("卡片名称")
+        for toggle in (self.grid_toggle, self.cards_toggle, self.names_toggle):
+            overlays.addWidget(toggle); toggle.toggled.connect(self.update_overlays)
+        overlays.addStretch(); self._button("适应画面", lambda: self.view.fit_image(), overlays, "quiet")
+        preview_layout.addLayout(overlays)
+        self.image_info = QLabel("尚无画面 · 支持滚轮缩放、拖动查看"); self.image_info.setObjectName("muted"); preview_layout.addWidget(self.image_info)
         horizontal.addWidget(preview)
 
-        side = QWidget(); side.setMinimumWidth(310); side.setMaximumWidth(440)
-        side_layout = QVBoxLayout(side); side_layout.setContentsMargins(8, 0, 0, 0)
-        calibration = QGroupBox("校准与编辑"); cal_layout = QVBoxLayout(calibration)
-        self.cal_status = QLabel(); self.cal_status.setWordWrap(True); cal_layout.addWidget(self.cal_status)
-        self.target = QComboBox()
+        side = QGroupBox(); side.setMinimumWidth(340); side.setMaximumWidth(440)
+        side_layout = QVBoxLayout(side); side_layout.setContentsMargins(14, 8, 14, 14)
+        self.inspector = QTabWidget(); side_layout.addWidget(self.inspector)
+        recognition = QWidget(); rec_layout = QVBoxLayout(recognition); rec_layout.setContentsMargins(0, 14, 0, 0); rec_layout.setSpacing(12)
+        self.hud = QLabel("回合 —    阶段 —\n我方 LP —    对方 LP —"); self.hud.setWordWrap(True); self.hud.setObjectName("hud"); rec_layout.addWidget(self.hud)
+        heading = QLabel("场上与手牌"); heading.setObjectName("section"); rec_layout.addWidget(heading)
+        self.tabs = QTabWidget(); self.tables = []
+        for name in ("我方", "对方", "共享 / 未知"):
+            table = QTableWidget(0, 3); table.setHorizontalHeaderLabels(["位置", "卡片", "识别"])
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            table.verticalHeader().setVisible(False); table.verticalHeader().setDefaultSectionSize(40)
+            table.setShowGrid(False); table.setAlternatingRowColors(True)
+            table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            table.cellClicked.connect(self.table_card_clicked)
+            self.tabs.addTab(table, name); self.tables.append(table)
+        self.tabs.setMinimumHeight(155); rec_layout.addWidget(self.tabs, 1)
+        self.tabs.setToolTip("只列出检测到的卡片；空列表不能证明该区域为空")
+        self.card_detail = QLabel("点击画面中的卡片或列表，查看卡名与候选结果。\n未能确认的卡片会保留为“未知”。")
+        self.card_detail.setWordWrap(True); self.card_detail.setObjectName("muted"); rec_layout.addWidget(self.card_detail)
+        self.inspector.addTab(recognition, "识别结果")
+
+        calibration = QWidget(); calibration.setObjectName("calibrationEditor")
+        cal_layout = QVBoxLayout(calibration); cal_layout.setContentsMargins(0, 14, 4, 0); cal_layout.setSpacing(12)
+        hint = QLabel("先在画面上框出游戏区域，再自动定位。\n有偏差时，在这里微调格子和点击位置。")
+        hint.setWordWrap(True); hint.setObjectName("muted"); cal_layout.addWidget(hint)
+        self.cal_status = QLabel(); self.cal_status.setWordWrap(True); self.cal_status.setObjectName("notice"); cal_layout.addWidget(self.cal_status)
+        cal_layout.addWidget(QLabel("调整哪个位置")); self.target = QComboBox()
         for key in (*self.model.profile["points"], *self.model.profile["regions"]): self.target.addItem(REGIONS.get(key, key), key)
         cal_layout.addWidget(self.target)
-        row = QHBoxLayout()
-        self.mode = QComboBox()
-        for name, key in (("浏览", "browse"), ("框选区域", "region"), ("设置点击点", "point"), ("拖动格子", "slots")):
+        cal_layout.addWidget(QLabel("如何调整")); self.mode = QComboBox()
+        for name, key in (("浏览画面（不修改）", "browse"), ("拖框调整区域", "region"), ("单击设置点击位置", "point"), ("拖动单个格子", "slots")):
             self.mode.addItem(name, key)
-        row.addWidget(self.mode)
-        self.phase_color = QComboBox(); self.phase_color.addItem("己方阶段：蓝色", "blue"); self.phase_color.addItem("己方阶段：红色", "red")
-        self.phase_color.setCurrentIndex(0 if self.model.profile["selfPhaseColor"] == "blue" else 1)
-        row.addWidget(self.phase_color); cal_layout.addLayout(row)
-        self.reviewed = QCheckBox("已核对格子与点击位置"); cal_layout.addWidget(self.reviewed)
-        self.save_button = self._button("保存校准", self.save_calibration, cal_layout)
-        side_layout.addWidget(calibration)
+        cal_layout.addWidget(self.mode)
+        self.phase_color = QComboBox(); self.phase_color.addItem("我方阶段颜色：蓝色", "blue"); self.phase_color.addItem("我方阶段颜色：红色", "red")
+        self.phase_color.setCurrentIndex(0 if self.model.profile["selfPhaseColor"] == "blue" else 1); cal_layout.addWidget(self.phase_color)
+        self.reviewed = QCheckBox("已核对双方格子与点击位置"); cal_layout.addWidget(self.reviewed)
+        self.save_button = self._button("保存校准", self.save_calibration, cal_layout, "primary")
+        self.load_button = self._button("载入已有校准", self.load_calibration, cal_layout, "quiet")
+        cal_layout.addStretch()
+        cal_scroll = QScrollArea(); cal_scroll.setWidgetResizable(True); cal_scroll.setWidget(calibration)
+        cal_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.inspector.addTab(cal_scroll, "牌桌校准")
         self.mode.currentIndexChanged.connect(self.edit_mode_changed)
         self.target.currentIndexChanged.connect(self.edit_mode_changed)
         self.phase_color.currentIndexChanged.connect(self.change_phase_color)
         self.reviewed.toggled.connect(self._refresh_buttons)
-        self.tabs = QTabWidget()
-        self.tables = []
-        for name in ("我方", "对方", "共享 / 未知"):
-            table = QTableWidget(0, 3); table.setHorizontalHeaderLabels(["区域", "卡片", "状态"])
-            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-            table.verticalHeader().setVisible(False); table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-            table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-            table.cellClicked.connect(self.table_card_clicked)
-            self.tabs.addTab(table, name); self.tables.append(table)
-        self.tabs.setMinimumHeight(145); side_layout.addWidget(self.tabs, 1)
-        self.tabs.setToolTip("只列出检测到的卡片；空列表不能证明该区域为空")
-        self.card_detail = QLabel("点选卡框或列表查看识别详情。未知身份不会自动填入卡名。")
-        self.card_detail.setWordWrap(True); self.card_detail.setObjectName("muted"); side_layout.addWidget(self.card_detail)
-        side_layout.addWidget(QLabel("固定路线 · 霍普 FTK"))
+
+        strategy = QWidget(); strategy_layout = QVBoxLayout(strategy); strategy_layout.setContentsMargins(0, 14, 0, 0)
+        title = QLabel("霍普 FTK · 固定路线"); title.setObjectName("section"); strategy_layout.addWidget(title)
+        hint = QLabel("完成的步骤会显示 ✓。只有游戏画面确认动作生效后，才进入下一步。")
+        hint.setWordWrap(True); hint.setObjectName("muted"); strategy_layout.addWidget(hint)
         self.steps = QListWidget()
         for index, (_, title) in enumerate(STEPS, 1):
-            self.steps.addItem(f"{index:02d}  {title}")
-            self.steps.item(index - 1).setForeground(QColor("#94a7c1"))
-        self.steps.setMaximumHeight(170); side_layout.addWidget(self.steps)
-        horizontal.addWidget(side); horizontal.setStretchFactor(0, 1); horizontal.setSizes([1000, 360])
-        vertical.addWidget(horizontal)
-        log_box = QGroupBox("操作记录"); log_layout = QVBoxLayout(log_box)
-        self.logs = QPlainTextEdit(); self.logs.setReadOnly(True); self.logs.setMaximumBlockCount(400); log_layout.addWidget(self.logs)
-        vertical.addWidget(log_box); vertical.setSizes([660, 150]); outer.addWidget(vertical, 1)
+            self.steps.addItem(f"{index:02d}  {title}"); self.steps.item(index - 1).setForeground(QColor("#94a7c1"))
+        strategy_layout.addWidget(self.steps); self.inspector.addTab(strategy, "执行路线")
+        horizontal.addWidget(side); horizontal.setStretchFactor(0, 1); horizontal.setSizes([980, 380]); outer.addWidget(horizontal, 1)
+
+        self.notice = QLabel("从“选择模拟器窗口”或“导入截图”开始。导入截图后，可以直接体验识别和校准。")
+        self.notice.setWordWrap(True); self.notice.setObjectName("notice"); outer.addWidget(self.notice)
+        actions = QHBoxLayout(); actions.setSpacing(10)
+        self.observe_button = self._button("开始观察", lambda: self.start_session(False), actions, "primary")
+        self.observe_button.setToolTip("持续识别画面，不操作游戏")
+        self.execute_button = self._button("开始自动打牌", lambda: self.start_session(True), actions, "execute")
+        self.execute_button.setToolTip("选择模拟器，并在“牌桌校准”中核对、保存后可用")
+        self.pause_button = self._button("暂停", self.pause_session, actions)
+        self.pause_button.setToolTip("执行动作中暂停会中止流程，需人工检查")
+        self.stop_button = self._button("停止 · F8", self.stop_session, actions, "stop")
+        actions.addStretch(); label = QLabel("观察只读画面 · 执行需要先完成校准"); label.setObjectName("muted"); actions.addWidget(label)
+        self.log_toggle = self._button("操作记录 +", lambda: None, actions, "quiet"); self.log_toggle.setCheckable(True)
+        outer.addLayout(actions)
+        self.logs = QPlainTextEdit(); self.logs.setReadOnly(True); self.logs.setMaximumBlockCount(400); self.logs.setMaximumHeight(100); self.logs.hide()
+        self.logs.setPlaceholderText("操作与识别记录会显示在这里")
+        self.log_toggle.toggled.connect(self.logs.setVisible)
+        self.log_toggle.toggled.connect(lambda shown: self.log_toggle.setText("收起记录 −" if shown else "操作记录 +"))
+        outer.addWidget(self.logs)
         self.windows.currentIndexChanged.connect(self._refresh_buttons)
+        self.inspector.currentChanged.connect(lambda index: self.mode.setCurrentIndex(0) if index != 1 else None)
 
     def _button(self, text, callback, layout, name=None):
         button = QPushButton(text)
@@ -213,6 +268,7 @@ class ConsoleWindow(QMainWindow):
 
     def select_viewport(self):
         if self.model.source is None: return
+        self.inspector.setCurrentIndex(1)
         self.view.set_frame(self.model.source, {}, {})
         self.view.set_mode("viewport"); self.notice.setText("在完整截图上拖出游戏画面范围，松开后自动定位。")
 
@@ -254,6 +310,7 @@ class ConsoleWindow(QMainWindow):
             self.status.setText("窗口画面已获取"); self.log("已获取模拟器画面，可开始框选与校准")
             self.notice.setText("已获取窗口画面，请框选游戏区域并核对格子与点击位置。")
         elif tag == "layout":
+            self.inspector.setCurrentIndex(1)
             self.model.profile = validate_profile(value); self.current_image = self.model.image; self.result = {}
             self.reviewed.setChecked(False)
             self.view.set_frame(self.current_image, self.model.profile, {})
@@ -365,7 +422,7 @@ class ConsoleWindow(QMainWindow):
         self.view.set_frame(image, self.model.profile, result)
         hud = result.get("hud", {})
         phase = PHASES.get(hud.get("phase"), "未识别")
-        self.hud.setText(f"回合 {hud.get('turnNumber') or '—'}    {phase}    我方 LP {hud.get('selfLp') if hud.get('selfLp') is not None else '—'}    对方 LP {hud.get('opponentLp') if hud.get('opponentLp') is not None else '—'}")
+        self.hud.setText(f"回合 {hud.get('turnNumber') or '—'}    ·    {phase}\n我方 LP {hud.get('selfLp') if hud.get('selfLp') is not None else '—'}    /    对方 LP {hud.get('opponentLp') if hud.get('opponentLp') is not None else '—'}")
         self.image_info.setText(f"{image.shape[1]} × {image.shape[0]}  ·  {'实时画面' if self.session else '离线截图'}  ·  格子虚线为推算，卡框不代表身份已确认")
         groups = [[], [], []]
         for card in result.get("cards", []):
@@ -465,6 +522,11 @@ class ConsoleWindow(QMainWindow):
         if not hasattr(self, "execute_button"): return
         active = self.session is not None; busy = bool(self._busy_tags); idle = not active and not busy and not self._closing
         target = self.windows.currentData() is not None
+        has_image = self.model.source is not None
+        verified = bool(self.model.profile.get("calibrated")) and not unverified_targets(self.model.profile)
+        self.workflow_details[0].setText("已选择模拟器窗口" if target else "已导入截图 · 离线模式" if has_image else "选择模拟器窗口，或导入游戏截图")
+        self.workflow_details[1].setText("校准已保存 · 可用于执行" if verified else "已有画面 · 请定位并核对牌桌" if has_image else "获取画面后，框选并定位牌桌")
+        self.workflow_details[2].setText("运行中 · 可暂停或按 F8 停止" if active else "识别处理中，请稍候…" if busy else "选择窗口后可观察 · 校准后可执行")
         self.observe_button.setEnabled(idle and target)
         self.execute_button.setEnabled(idle and target and self.reviewed.isChecked() and bool(self.model.profile.get("calibrated")) and not unverified_targets(self.model.profile))
         self.pause_button.setEnabled(active and not self._closing); self.stop_button.setEnabled(active)
