@@ -1,0 +1,140 @@
+{
+  "id": "utopia-ftk",
+  "name": "Utopia FTK",
+  "retrievedOn": "2026-12-03",
+  "source": "https://www.db.yugioh-card.com/yugiohdb/member_deck.action?cgid=7f0da2eaf1c056a00a25a4abf6d7cea8&dno=55&request_locale=en",
+  "sourceKind": "user-submitted Neuron deck tagged Master Duel; not a Konami endorsed strategy",
+  "legality": "unverified-current-master-duel",
+  "nameZhSource": "local public/card_data.json; aliases may differ from in-game localization",
+  "main": [
+    {
+      "konamiId": 6400,
+      "nameEn": "Summoner Monk",
+      "nameZh": "召唤僧",
+      "count": 3
+    },
+    {
+      "konamiId": 9621,
+      "nameEn": "Goblindbergh",
+      "nameZh": "格布林德伯格",
+      "count": 3
+    },
+    {
+      "konamiId": 9979,
+      "nameEn": "Tin Goldfish",
+      "nameZh": "铁皮金鱼",
+      "count": 3
+    },
+    {
+      "konamiId": 15964,
+      "nameEn": "ZS - Ascended Sage",
+      "nameZh": "ZEXAL从者－升华贤者",
+      "count": 3
+    },
+    {
+      "konamiId": 16467,
+      "nameEn": "Astraltopia",
+      "nameZh": "希望皇阿斯特拉尔・霍普",
+      "count": 3
+    },
+    {
+      "konamiId": 21414,
+      "nameEn": "Gogogo Goblindbergh",
+      "nameZh": "隆隆隆格布林德伯格",
+      "count": 3
+    },
+    {
+      "konamiId": 21773,
+      "nameEn": "Onomatokage",
+      "nameZh": "拟声蜥蜴",
+      "count": 3
+    },
+    {
+      "konamiId": 6541,
+      "nameEn": "Magical Mallet",
+      "nameZh": "万宝槌",
+      "count": 3
+    },
+    {
+      "konamiId": 16012,
+      "nameEn": "Zexal Construction",
+      "nameZh": "ZEXAL构建",
+      "count": 3
+    },
+    {
+      "konamiId": 16473,
+      "nameEn": "Hyper Rank-Up-Magic Utopiforce",
+      "nameZh": "超升阶魔法－乌托邦之力",
+      "count": 1
+    },
+    {
+      "konamiId": 14923,
+      "nameEn": "Onomatopickup",
+      "nameZh": "拟声选择",
+      "count": 3
+    },
+    {
+      "konamiId": 5978,
+      "nameEn": "Mystik Wok",
+      "nameZh": "神秘的中华锅",
+      "count": 3
+    },
+    {
+      "konamiId": 8680,
+      "nameEn": "Destruct Potion",
+      "nameZh": "破坏性药剂",
+      "count": 3
+    },
+    {
+      "konamiId": 13965,
+      "nameEn": "Trap Trick",
+      "nameZh": "陷阱诡计",
+      "count": 3
+    }
+  ],
+  "extra": [
+    {
+      "konamiId": 12544,
+      "nameEn": "Number 100: Numeron Dragon",
+      "nameZh": "编号100 源数龙",
+      "count": 1
+    },
+    {
+      "konamiId": 11076,
+      "nameEn": "Number 43: Manipulator of Souls",
+      "nameZh": "编号43 魂魄傀儡鬼 灵魂人偶",
+      "count": 1
+    },
+    {
+      "konamiId": 9575,
+      "nameEn": "Number 39: Utopia",
+      "nameZh": "编号39 希望皇霍普",
+      "count": 3
+    },
+    {
+      "konamiId": 9914,
+      "nameEn": "Number C39: Utopia Ray",
+      "nameZh": "混沌编号39 希望皇霍普雷",
+      "count": 1
+    },
+    {
+      "konamiId": 10977,
+      "nameEn": "Number S39: Utopia Prime",
+      "nameZh": "闪光编号39 希望皇霍普・壹",
+      "count": 1
+    },
+    {
+      "konamiId": 16472,
+      "nameEn": "ZS - Utopic Sage",
+      "nameZh": "ZEXAL从者－霍普贤者",
+      "count": 1
+    },
+    {
+      "konamiId": 16471,
+      "nameEn": "Number 99: Utopia Dragonar",
+      "nameZh": "编号99 希望皇霍普德拉古纳",
+      "count": 1
+    }
+  ],
+  "side": []
+}

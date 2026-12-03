@@ -6,7 +6,10 @@
     "dev": "next dev -H 0.0.0.0",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:strategy": "node --test tests/strategy.test.mjs tests/utopia-ftk.test.mjs",
+    "strategy:demo": "node strategy/cli.mjs --demo",
+    "strategy:run": "node strategy/cli.mjs"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",
