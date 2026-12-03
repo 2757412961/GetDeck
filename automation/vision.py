@@ -7,7 +7,8 @@ import cv2
 import numpy as np
 
 from .bridge import NodeBridge
-from .config import ROOT, crop, pixels, zone_at
+from .board import PublicBoard
+from .config import ROOT, crop, pixels, classify_zone
 
 
 def normalize(text):
@@ -60,34 +61,48 @@ class CardRecognizer:
         self.profile = profile
         self.bridge = NodeBridge("strategy/vision-bridge.mjs")
 
-    def identify(self, image, box):
-        views = [(image, box)]
+    def identify(self, image, box, rotations=(0,)):
+        views = [(image, box, 0)]
         x1, y1, x2, y2 = box
         # A duel card is often foreshortened or clipped by the bottom edge of the screenshot.
         for factor in (0.85, 0.92, 1.08, 1.18):
-            views.append((image, [x1, y1, x2, y1 + (y2 - y1) * factor]))
+            views.append((image, [x1, y1, x2, y1 + (y2 - y1) * factor], 0))
         for quad in card_quads(image, box):
             destination = np.float32([[0, 0], [129, 0], [129, 185], [0, 185]])
             transform = cv2.getPerspectiveTransform(np.float32(quad), destination)
             corrected = cv2.warpPerspective(image, transform, (130, 186))
-            views.append((corrected, [0, 0, 130, 186]))
+            views.append((corrected, [0, 0, 130, 186], 0))
+        roi = image[max(0, round(y1)):min(image.shape[0], round(y2)), max(0, round(x1)):min(image.shape[1], round(x2))]
+        if roi.size:
+            codes = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+            for angle in dict.fromkeys(rotations):
+                if angle == 0:
+                    continue
+                rotated = cv2.rotate(roi, codes[angle])
+                rh, rw = rotated.shape[:2]
+                for factor in (1, 0.85, 0.92, 1.08, 1.18):
+                    views.append((rotated, [0, 0, rw, rh * factor], angle))
         queries = []
-        for view, bounds in views:
-            queries.extend(self._queries(view, bounds))
+        orientations = []
+        for view, bounds, angle in views:
+            samples = self._queries(view, bounds)
+            queries.extend(samples)
+            orientations.extend([angle] * len(samples))
         if not queries:
             return {"cardId": None, "candidates": []}
         responses = self.bridge.request({"crops": queries})["matches"]
         # Collapse repeated geometries of the same card before applying the ambiguity margin.
         best = {}
-        for response in responses:
+        for response, angle in zip(responses, orientations):
             for match in response["matches"]:
                 if match["id"] not in best or match["distance"] < best[match["id"]]["distance"]:
-                    best[match["id"]] = match
+                    best[match["id"]] = {**match, "rotation": angle}
         ranked = sorted(best.values(), key=lambda m: m["distance"])[:3]
         accepted = len(ranked) >= 2 and ranked[0]["distance"] <= self.profile["maxHashDistance"] \
             and ranked[1]["distance"] - ranked[0]["distance"] >= self.profile["minHashMargin"]
         return {"cardId": int(ranked[0]["id"]) if accepted else None,
-                "name": ranked[0]["name"] if accepted else None, "candidates": ranked}
+                "name": ranked[0]["name"] if accepted else None,
+                "rotation": ranked[0]["rotation"] if accepted else None, "candidates": ranked}
 
     def _queries(self, image, box):
         h, w = image.shape[:2]
@@ -166,6 +181,7 @@ class Vision:
         self.recognizer = CardRecognizer(profile)
         self.ocr = OCR(profile["minOcrScore"]) if use_ocr else None
         self.previous = None
+        self.public_board = PublicBoard()
         deck = json.loads((ROOT / "strategy/decks/utopia-ftk.json").read_text(encoding="utf-8"))
         self.names = {c["konamiId"]: c["nameZh"] for c in deck["main"] + deck["extra"]}
 
@@ -180,23 +196,43 @@ class Vision:
 
     def analyze(self, image):
         detections = self.detector.detect(image)
-        # Re-run on small hand cards at a larger effective scale.
-        rect = self.profile["regions"]["hand"]
-        x, y, _, _ = pixels(rect, image.shape)
-        for item in self.detector.detect(crop(image, rect)):
-            b = item["box"]; item["box"] = [b[0] + x, b[1] + y, b[2] + x, b[3] + y]
-            if all(overlap(item["box"], d["box"]) < 0.5 for d in detections):
-                detections.append(item)
+        # Both sides need magnified detection; enemy artwork may face the other player.
+        regions = ("hand", "selfMonster", "selfSpell", "selfField", "opponentMonster", "opponentSpell",
+                   "opponentField", "extraMonsterLeft", "extraMonsterRight")
+        for key in regions:
+            rect = self.profile["regions"][key]
+            x, y, _, _ = pixels(rect, image.shape)
+            panel = crop(image, rect)
+            for angle in ((0, 180) if key.startswith("opponent") else (0,)):
+                view = cv2.rotate(panel, cv2.ROTATE_180) if angle else panel
+                for item in self.detector.detect(view):
+                    b = item["box"]
+                    if angle:
+                        ph, pw = panel.shape[:2]
+                        b = [pw - b[2], ph - b[3], pw - b[0], ph - b[1]]
+                    item["box"] = [b[0] + x, b[1] + y, b[2] + x, b[3] + y]
+                    if classify_zone(item["box"], image.shape, self.profile)["region"] != key:
+                        continue
+                    if all(overlap(item["box"], d["box"]) < 0.5 for d in detections):
+                        detections.append(item)
         for item in detections:
-            item.update(self.recognizer.identify(image, item["box"]))
-            item["region"] = zone_at(item["box"], image.shape, self.profile)
+            item.update(classify_zone(item["box"], image.shape, self.profile))
+            rotations = [0]
+            if item["zone"] in ("monster", "spell", "field", "grave", "banished"):
+                rotations.append(180)
+                b = item["box"]
+                if b[2] - b[0] > b[3] - b[1]:
+                    rotations.extend([90, 270])
+            item.update(self.recognizer.identify(image, item["box"], rotations=rotations))
         tokens = self.texts(image)
         thumb = cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (160, 90))
         difference = float(np.mean(cv2.absdiff(thumb, self.previous))) if self.previous is not None else None
         self.previous = thumb
-        return {"size": [image.shape[1], image.shape[0]], "cards": detections, "texts": tokens,
-                "stable": difference is not None and difference < self.profile["stableDifference"], "difference": difference,
-                "hud": self.hud(image, tokens)}
+        result = {"size": [image.shape[1], image.shape[0]], "cards": detections, "texts": tokens,
+                  "stable": difference is not None and difference < self.profile["stableDifference"], "difference": difference,
+                  "hud": self.hud(image, tokens)}
+        result["publicField"] = self.public_board.observe(result)
+        return result
 
     def hud(self, image, tokens):
         def regional(key):

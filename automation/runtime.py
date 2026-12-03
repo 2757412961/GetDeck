@@ -16,7 +16,7 @@ def run(profile, title, output, execute=False, max_frames=0):
         raise RuntimeError("先运行 calibrate 并保存校准配置，再启用 --execute")
     if execute and list(window.geometry()[2:]) != profile["referenceSize"]:
         raise RuntimeError("游戏区域尺寸与校准配置不一致；请恢复尺寸或重新校准")
-    tracker = Tracker()
+    tracker = Tracker(strict_start=execute)
     vision = Vision(profile)
     executor = Executor(window, vision, tracker, profile)
     worker = NodeBridge("strategy/service.mjs")
@@ -50,7 +50,7 @@ def run(profile, title, output, execute=False, max_frames=0):
                         executor.deadline = time.monotonic() + profile["maxActionSeconds"]
                         executor.optional_prompt(state, step, bindings)
                         # A generic yes/no popup is not sufficient to identify the source effect.
-                        if not awaiting and state["stable"] and not state["chainPending"] and not state.get("winner"):
+                        if not awaiting and state["stable"] and not state["chainPending"] and not state["interrupted"] and not state.get("winner"):
                             proposed_step = step
                             if step == "search" and not state["promptPending"] and bindings and tracker.card(bindings["rankup"])["zone"] == "hand": proposed_step = "ray"
                             if step == "settleManipulator" and not state["promptPending"]: proposed_step = "wok"

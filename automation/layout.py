@@ -67,16 +67,20 @@ def estimate_layout(image, profile, tokens=(), detections=()):
         result["regions"]["hand"] = [min(default[0], detected[0]), min(default[1], detected[1]),
                                       max(default[2], detected[2]), 1]
         evidence["hand"] = {"source": "yolo+template", "confidence": 0.7}
-    field = [b for b in boxes if 0.49 < (b[1] + b[3]) / (2 * h) < 0.69
-             and 0.18 < (b[0] + b[2]) / (2 * w) < 0.8]
-    if len(field) >= 3:
+    for key in ("selfMonster", "opponentMonster"):
+        left, top, right, bottom = DEFAULT["regions"][key]
+        field = [b for b in boxes if top < (b[1] + b[3]) / (2 * h) < bottom
+                 and left < (b[0] + b[2]) / (2 * w) < right]
+        if len(field) < 3:
+            continue
         centers = [(b[1] + b[3]) / (2 * h) for b in field]
         if max(centers) - min(centers) < 0.04:
             cy = float(np.median(centers))
             card_height = float(np.median([(b[3] - b[1]) / h for b in field]))
             if 0.07 < card_height < 0.2:
-                result["regions"]["selfMonster"] = [0.20, max(0.4, cy - 0.65 * card_height), 0.79, min(0.76, cy + 0.65 * card_height)]
-                evidence["selfMonster"] = {"source": "yolo+template", "confidence": 0.7}
+                # Never expand a main row into the shared extra zones or dedicated field-spell area.
+                result["regions"][key] = [left, max(top, cy - 0.65 * card_height), right, min(bottom, cy + 0.65 * card_height)]
+                evidence[key] = {"source": "yolo+template", "confidence": 0.7}
     templates = [k for k, v in evidence.items() if v["source"] == "template"]
     warnings.append("模板推算区域需在预览中核对：" + ", ".join(templates))
     result["layout"] = {"method": "landscape-template+ocr+yolo", "landscape": landscape,

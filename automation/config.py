@@ -4,13 +4,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = {
-    "version": 1, "calibrated": False, "referenceSize": [1920, 1080],
+    "version": 2, "calibrated": False, "referenceSize": [1920, 1080],
     "viewport": [0, 0, 1, 1], "selfPhaseColor": "blue",
     "regions": {
         "hand": [0.23, 0.80, 0.77, 1.0],
-        "selfMonster": [0.20, 0.48, 0.79, 0.72],
-        "selfSpell": [0.20, 0.70, 0.79, 0.86],
-        "opponent": [0.20, 0.10, 0.79, 0.46],
+        "selfMonster": [0.27, 0.535, 0.73, 0.71],
+        "selfSpell": [0.27, 0.71, 0.73, 0.85],
+        "selfField": [0.18, 0.54, 0.265, 0.71],
+        "selfGrave": [0.76, 0.62, 0.87, 0.74],
+        "selfBanished": [0.76, 0.50, 0.87, 0.62],
+        "opponentMonster": [0.27, 0.22, 0.73, 0.37],
+        "opponentSpell": [0.27, 0.09, 0.73, 0.22],
+        "opponentField": [0.75, 0.22, 0.84, 0.38],
+        "opponentGrave": [0.14, 0.12, 0.24, 0.24],
+        "opponentBanished": [0.14, 0.24, 0.24, 0.36],
+        "extraMonsterLeft": [0.365, 0.37, 0.455, 0.535],
+        "extraMonsterRight": [0.545, 0.37, 0.635, 0.535],
         "phase": [0.74, 0.36, 0.89, 0.59],
         "selfLp": [0.02, 0.88, 0.23, 0.99],
         "opponentLp": [0.77, 0.01, 0.99, 0.12],
@@ -36,10 +45,31 @@ DEFAULT = {
     "stableDifference": 2.5, "maxActionSeconds": 45,
 }
 
+REGION_META = {
+    "hand": ("self", "hand"),
+    "selfMonster": ("self", "monster"), "selfSpell": ("self", "spell"),
+    "selfField": ("self", "field"), "selfGrave": ("self", "grave"), "selfBanished": ("self", "banished"),
+    "opponentMonster": ("opponent", "monster"), "opponentSpell": ("opponent", "spell"),
+    "opponentField": ("opponent", "field"), "opponentGrave": ("opponent", "grave"), "opponentBanished": ("opponent", "banished"),
+    "extraMonsterLeft": (None, "monster"), "extraMonsterRight": (None, "monster"),
+    "opponent": ("opponent", "unknown"),  # Legacy detection records, not a new calibration region.
+}
+SHARED_REGIONS = ("extraMonsterLeft", "extraMonsterRight")
+FIELD_REGIONS = ("selfMonster", "selfSpell", "selfField", "opponentMonster", "opponentSpell", "opponentField", *SHARED_REGIONS)
+
 
 def load_profile(path=None):
     value = copy.deepcopy(DEFAULT) if path is None else json.loads(Path(path).read_text(encoding="utf-8"))
-    if value.get("version") != 1:
+    if value.get("version") == 1:
+        # New regions were never reviewed in old profiles. Preserve custom coordinates, but require review.
+        value["version"] = 2
+        value["regions"].pop("opponent", None)
+        for key, rect in DEFAULT["regions"].items():
+            value["regions"].setdefault(key, copy.deepcopy(rect))
+        value["calibrated"] = False
+        value["layout"] = {"reviewed": False, "items": {},
+                           "warnings": ["双方场地区域已扩展，请重新校准后执行"]}
+    if value.get("version") != 2:
         raise ValueError("Unsupported profile version")
     for key in DEFAULT["regions"]:
         rect = value["regions"][key]
@@ -68,8 +98,25 @@ def crop(image, rect):
 
 def zone_at(box, shape, profile):
     x, y = (box[0] + box[2]) / (2 * shape[1]), (box[1] + box[3]) / (2 * shape[0])
-    for key in ("hand", "selfSpell", "selfMonster", "opponent"):
+    # Specific shared/field/pile regions take precedence over broader row rectangles.
+    priority = (*SHARED_REGIONS, "selfField", "opponentField", "selfGrave", "selfBanished",
+                "opponentGrave", "opponentBanished", "hand", "selfSpell", "opponentSpell", "selfMonster", "opponentMonster")
+    for key in priority:
         l, t, r, b = profile["regions"][key]
         if l <= x <= r and t <= y <= b:
             return key
     return "unknown"
+
+
+def classify_zone(box, shape, profile):
+    region = zone_at(box, shape, profile)
+    controller, zone = REGION_META.get(region, (None, "unknown"))
+    slot = None
+    if region in ("selfMonster", "opponentMonster", "selfSpell", "opponentSpell"):
+        left, _, right, _ = profile["regions"][region]
+        x = (box[0] + box[2]) / (2 * shape[1])
+        slot = min(5, max(1, int((x - left) / (right - left) * 5) + 1))
+    elif region in SHARED_REGIONS:
+        slot = "left" if region == "extraMonsterLeft" else "right"
+    return {"region": region, "controller": controller, "zone": zone, "slot": slot,
+            "shared": region in SHARED_REGIONS}

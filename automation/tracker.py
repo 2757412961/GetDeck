@@ -4,6 +4,7 @@ import math
 
 from .config import ROOT
 from .vision import normalize, overlap
+from .board import PublicBoard, unsupported_board
 
 IDS = {"sage": 15964, "utopia": 9575, "ray": 9914, "dragonar": 16471,
        "numeron": 12544, "manipulator": 11076, "rankup": 16473, "wok": 5978}
@@ -14,7 +15,9 @@ EFFECT_SOURCE = {"search": ("utopia", "ascendedSearch"), "attach": ("rankup", "a
 
 
 class Tracker:
-    def __init__(self):
+    def __init__(self, strict_start=True):
+        self.strict_start = strict_start
+        self.public_board = PublicBoard()
         deck = json.loads((ROOT / "strategy/decks/utopia-ftk.json").read_text(encoding="utf-8"))
         self.names = {c["konamiId"]: c["nameZh"] for c in deck["main"] + deck["extra"]}
         self.cards = []
@@ -45,11 +48,19 @@ class Tracker:
 
     def observe(self, result):
         hud = result["hud"]
+        public_field = self.public_board.observe(result)
         if hud.get("winner") and self.last_state is not None:
             self.revision += 1
-            return {**copy.deepcopy(self.last_state), "revision": self.revision, "winner": hud["winner"], "legalActions": []}, None
+            return {**copy.deepcopy(self.last_state), "revision": self.revision, "winner": hud["winner"], "legalActions": [], "publicField": public_field}, None
         if any(hud.get(k) is None for k in ("selfLp", "opponentLp", "turnNumber", "turnPlayer", "phase")):
             return None, "HUD 未完整识别：生命值、回合或阶段未知"
+        if not self.strict_start:
+            self.revision += 1
+            self.last_state = {"revision": self.revision, "deckId": "utopia-ftk", **hud,
+                               "stable": result["stable"], "promptPending": False, "interrupted": False,
+                               "normalSummonAvailable": None, "cards": [], "publicField": public_field,
+                               "legalActions": [], "responseWindow": False, "lastEvent": None}
+            return self.last_state, None
         mapping, used = {}, set()
         for detection in result["cards"]:
             zone = {"hand": "hand", "selfMonster": "monster", "selfSpell": "spell"}.get(detection["region"])
@@ -88,7 +99,8 @@ class Tracker:
         self.revision += 1
         state = {"revision": self.revision, "deckId": "utopia-ftk", **hud,
                  "stable": result["stable"], "promptPending": False,
-                 "interrupted": any(d["region"] == "opponent" for d in result["cards"]),
+                 "interrupted": unsupported_board(public_field) is not None,
+                 "boardStopReason": unsupported_board(public_field), "publicField": public_field,
                  "normalSummonAvailable": self.normal_available, "cards": copy.deepcopy(self.cards),
                  "legalActions": [], "responseWindow": False, "lastEvent": self.last_event}
         self.last_state = state
