@@ -37,7 +37,7 @@ GetDeck 是一个 Master Duel 卡组截图识别，卡组码生成以及分享�
 
 提供霍普 FTK 的本地规则策略原型，输入结构化局面并输出单步动作，支持结果确认、对手回合响应和异常暂停。
 
-使用 Node.js 20 执行 `npm run strategy:demo` 查看合成观察回放，`npm run test:strategy` 运行策略测试，无需额外安装依赖。接入协议与范围见 [strategy/README.md](strategy/README.md)。当前尚未连接实战截图识别与鼠标操作，回放通过不代表已经能够自动对局。
+使用 Node.js 20 执行 `npm run strategy:demo` 查看合成观察回放，`npm run test:strategy` 运行策略测试，无需额外安装依赖。策略协议见 [strategy/README.md](strategy/README.md)。另提供 [Windows 模拟器视觉与操作原型](automation/README.md)，连接截图、OCR、卡图匹配和鼠标执行。当前模型对实战手牌的识别仍有限，尚未通过模拟器实战端到端验证。
 
 ## 自行部署：
 1. 安装依赖：npm install
