@@ -19,6 +19,8 @@ def main():
     capture.add_argument("--window", required=True); capture.add_argument("--output", default="automation/local/window.png")
     calibrate = commands.add_parser("calibrate", help="校准模拟器游戏区域、HUD 和控制点")
     calibrate.add_argument("--image", required=True); calibrate.add_argument("--profile", default="automation/local/profile.json")
+    layout = commands.add_parser("layout", help="从已裁好的游戏画面自动生成布局草稿和预览")
+    layout.add_argument("--image", required=True); layout.add_argument("--output", default="automation/local/auto-layout.json")
     run = commands.add_parser("run", help="运行观察闭环；--execute 启用鼠标输入")
     run.add_argument("--window", required=True); run.add_argument("--profile", required=True)
     run.add_argument("--output", default="automation/local/run"); run.add_argument("--execute", action="store_true")
@@ -45,6 +47,13 @@ def main():
     import numpy as np
     frame = cv2.imdecode(np.fromfile(args.image, dtype=np.uint8), cv2.IMREAD_COLOR)
     if frame is None: raise ValueError("无法读取输入图片")
+    if args.command == "layout":
+        from .layout import detect_layout, render_layout
+        profile = detect_layout(frame, load_profile())
+        target = Path(args.output); target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(profile, ensure_ascii=False, indent=2), encoding="utf-8")
+        cv2.imencode(".png", render_layout(frame, profile))[1].tofile(str(target.with_suffix(".png")))
+        print(json.dumps(profile["layout"], ensure_ascii=False, indent=2)); return
     if args.command == "calibrate":
         from .calibrate import calibrate
         existing = load_profile(args.profile) if Path(args.profile).exists() else load_profile()

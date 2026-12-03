@@ -1,0 +1,120 @@
+"""Viewport-only calibration: propose a layout, retaining provenance for every region."""
+import copy
+import re
+
+import cv2
+import numpy as np
+
+from .config import DEFAULT
+
+
+def _bounds(boxes, width, height, padding=(0.015, 0.02)):
+    return [max(0, min(b[0] for b in boxes) / width - padding[0]),
+            max(0, min(b[1] for b in boxes) / height - padding[1]),
+            min(1, max(b[2] for b in boxes) / width + padding[0]),
+            min(1, max(b[3] for b in boxes) / height + padding[1])]
+
+
+def estimate_layout(image, profile, tokens=(), detections=()):
+    """Pure estimator. Empty zones use the standard landscape layout, not invented detections."""
+    h, w = image.shape[:2]
+    if w < 320 or h < 180:
+        raise ValueError("游戏区域太小，请重新框选完整游戏画面")
+    result = copy.deepcopy(profile)
+    result["regions"] = copy.deepcopy(DEFAULT["regions"])
+    result["points"] = copy.deepcopy(DEFAULT["points"])
+    result.update(referenceSize=[w, h], calibrated=False)
+    evidence = {key: {"source": "template", "confidence": 0.45}
+                for key in (*result["regions"], *result["points"])}
+    landscape = 1.4 <= w / h <= 2.5
+    warnings = [] if landscape else ["当前宽高比不属于已支持的横屏布局，需要手动调整区域"]
+    valid = [t for t in tokens if t.get("score", 0) >= profile["minOcrScore"]
+             and len(t.get("box", [])) == 4]
+    for key in ("selfLp", "opponentLp"):
+        def in_corner(token):
+            x1, y1, x2, y2 = token["box"]
+            x, y = (x1 + x2) / (2 * w), (y1 + y2) / (2 * h)
+            return x < 0.35 and y > 0.78 if key == "selfLp" else x > 0.65 and y < 0.22
+        corner = [t for t in valid if in_corner(t)]
+        numbers = [t for t in corner if re.fullmatch(r"(?:LP\s*)?\d{1,6}", t["text"].strip(), re.I)]
+        labels = [t for t in corner if re.fullmatch(r"LP", t["text"].strip(), re.I)]
+        if len(numbers) == 1:
+            nearby = [t for t in labels if abs(t["box"][1] - numbers[0]["box"][1]) < h * 0.05
+                      and abs(t["box"][2] - numbers[0]["box"][0]) < w * 0.15]
+            result["regions"][key] = _bounds([t["box"] for t in [numbers[0], *nearby]], w, h)
+            evidence[key] = {"source": "ocr", "confidence": 0.95 if nearby else 0.75}
+    phase_tokens = []
+    for token in valid:
+        text = re.sub(r"\s+", "", token["text"]).casefold()
+        x1, y1, x2, y2 = token["box"]
+        if (x1 + x2) / (2 * w) > 0.65 and 0.22 < (y1 + y2) / (2 * h) < 0.72 \
+                and re.fullmatch(r"turn\d+|main[12]|draw|standby|battle|end|第\d+回合|主要[阶階]段[12]|抽[卡牌](?:阶段)?|准备阶段|準備階段|结束阶段|結束階段", text):
+            phase_tokens.append(token)
+    if phase_tokens:
+        rect = _bounds([t["box"] for t in phase_tokens], w, h, (0.025, 0.035))
+        result["regions"]["phase"] = rect
+        result["points"]["phaseButton"] = [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2]
+        for key in ("phase", "phaseButton"):
+            evidence[key] = {"source": "ocr", "confidence": 0.9}
+    boxes = [d["box"] for d in detections if d.get("confidence", 0) >= 0.7
+             and len(d.get("box", [])) == 4 and d["box"][2] > d["box"][0] and d["box"][3] > d["box"][1]]
+    hand = [b for b in boxes if (b[1] + b[3]) / (2 * h) > 0.83
+            and 0.15 < (b[0] + b[2]) / (2 * w) < 0.85]
+    if hand:
+        detected = _bounds(hand, w, h)
+        default = result["regions"]["hand"]
+        # Keep room for undetected cards and a future larger hand.
+        result["regions"]["hand"] = [min(default[0], detected[0]), min(default[1], detected[1]),
+                                      max(default[2], detected[2]), 1]
+        evidence["hand"] = {"source": "yolo+template", "confidence": 0.7}
+    field = [b for b in boxes if 0.49 < (b[1] + b[3]) / (2 * h) < 0.69
+             and 0.18 < (b[0] + b[2]) / (2 * w) < 0.8]
+    if len(field) >= 3:
+        centers = [(b[1] + b[3]) / (2 * h) for b in field]
+        if max(centers) - min(centers) < 0.04:
+            cy = float(np.median(centers))
+            card_height = float(np.median([(b[3] - b[1]) / h for b in field]))
+            if 0.07 < card_height < 0.2:
+                result["regions"]["selfMonster"] = [0.20, max(0.4, cy - 0.65 * card_height), 0.79, min(0.76, cy + 0.65 * card_height)]
+                evidence["selfMonster"] = {"source": "yolo+template", "confidence": 0.7}
+    templates = [k for k, v in evidence.items() if v["source"] == "template"]
+    warnings.append("模板推算区域需在预览中核对：" + ", ".join(templates))
+    result["layout"] = {"method": "landscape-template+ocr+yolo", "landscape": landscape,
+                        "items": evidence, "warnings": warnings, "reviewed": False}
+    return result
+
+
+def detect_layout(image, profile):
+    from .vision import OCR, Detector
+    tokens, detections, errors = [], [], []
+    try:
+        tokens = OCR(profile["minOcrScore"]).read(image)
+    except Exception as error:
+        errors.append(f"OCR 定位未完成：{error}")
+    try:
+        detections = Detector().detect(image)
+    except Exception as error:
+        errors.append(f"卡片定位未完成：{error}")
+    result = estimate_layout(image, profile, tokens, detections)
+    result["layout"]["warnings"].extend(errors)
+    return result
+
+
+def render_layout(image, profile, show_auxiliary=False):
+    """Diagnostic preview: orange = template, green = visual evidence, cyan = manual."""
+    from .config import pixels
+    canvas = image.copy()
+    items = profile.get("layout", {}).get("items", {})
+    for key, rect in profile["regions"].items():
+        if key in ("detail", "dialog") and not show_auxiliary:
+            continue
+        source = items.get(key, {}).get("source", "template")
+        color = (255, 220, 0) if source == "manual" else (0, 200, 0) if source != "template" else (0, 150, 255)
+        l, t, r, b = pixels(rect, image.shape)
+        cv2.rectangle(canvas, (l, t), (r, b), color, 2)
+        cv2.putText(canvas, f"{key} [{source}]", (l + 3, max(14, t + 14)), cv2.FONT_HERSHEY_SIMPLEX, 0.38, color, 1)
+    for key, (x, y) in profile["points"].items():
+        p = round(x * image.shape[1]), round(y * image.shape[0])
+        cv2.drawMarker(canvas, p, (255, 0, 255), cv2.MARKER_CROSS, 14, 2)
+        cv2.putText(canvas, key, (p[0] + 8, p[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 0, 255), 1)
+    return canvas

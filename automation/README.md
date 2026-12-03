@@ -31,7 +31,7 @@ python -m venv .venv-automation
 # 2. 模拟器位于前台且无遮挡，保存整个客户区截图
 .\automation\run.ps1 capture --window "模拟器标题" --output automation/local/window.png
 
-# 3. 图形校准：先框选游戏区域并点“使用游戏区域”，再逐项标区域与控制点
+# 3. 只框选游戏区域：自动生成其余区域，核对预览后保存
 .\automation\run.ps1 calibrate --image automation/local/window.png
 
 # 4. 仅观察，不点击；程序提示后有 5 秒切回模拟器
@@ -41,7 +41,19 @@ python -m venv .venv-automation
 .\automation\run.ps1 run --window "模拟器标题" --profile automation/local/profile.json --execute
 ```
 
-校准区域：手牌、己方怪兽区、己方魔陷区、对方场面、阶段按钮、双方 LP、选择弹窗。控制点：额外牌组和阶段按钮。`referenceSize` 必须与当前游戏区域大小一致。默认区域只是桌面横屏的初值，不代表任何模拟器已校准；竖屏或其他 UI 需要重新配置。菜单文字、己方阶段颜色及识别阈值可在 JSON 中调整。
+框选游戏画面并点“使用游戏区域”后，程序用横屏布局模板推算手牌、双方场面、魔陷区和额外牌组位置，用 OCR 定位 LP 与阶段按钮，并用检测到的卡框修正手牌和怪兽区。空区域没有卡片可检测时保留模板推算，不会标成检测成功。
+
+预览颜色：橙色是模板推算，绿色是有画面证据的定位，青色是手动调整。横屏布局只需核对预览、勾选布局确认项并保存，无需逐项框选；有偏差时从下拉框选择对应区域调整。非标准横屏/竖屏仍需手动校准。己方回合颜色仍可通过下拉框设置，不从单张画面猜测玩家身份。
+
+`referenceSize` 必须与当前游戏区域大小一致。自动草稿保持 `calibrated: false`，用户在校准窗口核对保存后才可执行。`layout.items` 记录每项定位来源和启发式置信评分，该评分不是模型评测准确率。菜单文字及识别阈值可在 JSON 中调整。
+
+已裁好的游戏截图也可以直接生成自动布局草稿与预览：
+
+```powershell
+.\automation\run.ps1 layout --image game.png --output automation/local/auto-layout.json
+```
+
+输出 JSON 与同名 PNG。此命令用于离线检查布局，输出不自动获得鼠标执行权限；启用执行仍需经过校准窗口的预览保存。
 
 ## 离线截图检查
 
