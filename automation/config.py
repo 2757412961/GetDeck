@@ -60,6 +60,11 @@ FIELD_REGIONS = ("selfMonster", "selfSpell", "selfField", "opponentMonster", "op
 
 def load_profile(path=None):
     value = copy.deepcopy(DEFAULT) if path is None else json.loads(Path(path).read_text(encoding="utf-8"))
+    return validate_profile(value)
+
+
+def validate_profile(value):
+    value = copy.deepcopy(value)
     if value.get("version") == 1:
         # New regions were never reviewed in old profiles. Preserve custom coordinates, but require review.
         value["version"] = 2

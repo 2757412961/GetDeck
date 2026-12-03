@@ -8,11 +8,15 @@ from .tracker import Tracker, candidates
 from .vision import Vision, write_report
 from .window import GameWindow
 from .layout import unverified_targets
+from .control import SessionCancelled
 
 
-def run(profile, title, output, execute=False, max_frames=0):
+def run(profile, title, output, execute=False, max_frames=0, *, control=None, on_frame=None, on_event=None, target_hwnd=None, startup_delay=5):
     output = Path(output); output.mkdir(parents=True, exist_ok=True)
-    window = GameWindow(title, profile)
+    window = GameWindow(title, profile, hwnd=target_hwnd) if target_hwnd is not None else GameWindow(title, profile)
+    if control:
+        window.check_cancel = control.check
+        control.check()
     if execute and profile["calibrated"] is not True:
         raise RuntimeError("先运行 calibrate 并保存校准配置，再启用 --execute")
     if execute and unverified_targets(profile):
@@ -22,28 +26,62 @@ def run(profile, title, output, execute=False, max_frames=0):
     tracker = Tracker(strict_start=execute)
     vision = Vision(profile)
     executor = Executor(window, vision, tracker, profile)
-    worker = NodeBridge("strategy/service.mjs")
+    try:
+        worker = NodeBridge("strategy/service.mjs")
+    except BaseException:
+        vision.close()
+        raise
     step, bindings, awaiting = "sage", None, False
     count, unreadable_since = 0, None
-    print(json.dumps({"event": "ready", "mode": "execute" if execute else "observe-only", "window": window.title}, ensure_ascii=False), flush=True)
     try:
-        print("5 秒后开始，请将目标模拟器切到前台；F8 可随时停止。", flush=True)
-        time.sleep(5)
         with (output / "events.jsonl").open("a", encoding="utf-8") as log:
             def emit(event):
                 line = json.dumps(event, ensure_ascii=False)
                 print(line, flush=True); log.write(line + "\n"); log.flush()
+                if on_event:
+                    on_event(event)
+            emit({"event": "ready", "mode": "execute" if execute else "observe-only", "window": window.title})
+            emit({"event": "countdown", "seconds": startup_delay, "reason": "请将模拟器切到前台；F8 可停止"})
+            (control.sleep if control else time.sleep)(startup_delay)
+            waiting_focus = False
             while not max_frames or count < max_frames:
+                if control:
+                    control.check()
+                    if control.wait_if_paused(emit):
+                        unreadable_since = None
+                        continue
+                    if window.stop_requested():
+                        control.stop("F8 停止")
+                        control.check()
+                    if not window.is_foreground():
+                        unreadable_since = None
+                        if execute and awaiting:
+                            raise InterruptedError("等待动作确认时窗口失焦，已停止执行")
+                        if not waiting_focus:
+                            emit({"event": "waiting-focus", "reason": "等待模拟器回到前台，期间不截图、不点击"})
+                            waiting_focus = True
+                        control.sleep(0.15)
+                        continue
+                    if waiting_focus:
+                        emit({"event": "focused", "mode": "execute" if execute else "observe-only"})
+                        waiting_focus = False
                 window.guard()
                 image = window.capture()
                 result = vision.analyze(image)
+                if on_frame:
+                    on_frame(image.copy(), result)
+                if control:
+                    control.check()
+                    if control.paused.is_set():
+                        continue
                 count += 1
                 state, error = tracker.observe(result)
                 if error:
                     emit({"frame": count, "status": "wait", "reason": error})
-                    if unreadable_since is None: unreadable_since = time.monotonic()
-                    if time.monotonic() - unreadable_since > 20:
-                        raise RuntimeError("连续 20 秒无法获得完整可靠局面，停止")
+                    if execute:
+                        if unreadable_since is None: unreadable_since = time.monotonic()
+                        if time.monotonic() - unreadable_since > 20:
+                            raise RuntimeError("连续 20 秒无法获得完整可靠局面，停止")
                 else:
                     unreadable_since = None
                     if not execute:
@@ -64,6 +102,8 @@ def run(profile, title, output, execute=False, max_frames=0):
                             # Verify source menu and current UI before presenting an action as legal.
                             right_window = state["turnPlayer"] == "self" if proposed_step not in ("manipulator", "wok", "burn") else state["responseWindow"] or state["promptPending"]
                             if offers and right_window:
+                                if control and not control.begin_action():
+                                    continue
                                 executor.probe(offers[0], state)
                                 state["legalActions"] = offers
                         response = worker.request({"state": state})
@@ -75,22 +115,32 @@ def run(profile, title, output, execute=False, max_frames=0):
                             awaiting = True
                             emit({"event": "executed", "action": decision["action"], "evidence": evidence, "inputs": executor.trace})
                             executor.trace = []
-                        elif decision["status"] == "confirmed": awaiting = False
+                        elif decision["status"] == "confirmed":
+                            awaiting = False
+                            if control:
+                                control.end_action()
                         elif decision["status"] == "complete":
                             write_report(image, result, output / "complete")
                             return
                         elif decision["status"] in ("paused", "unsupported"):
                             raise RuntimeError(decision["reason"])
+                        elif control and not awaiting:
+                            control.end_action()
                 write_report(image, result, output / "latest")
-                time.sleep(profile["frameInterval"])
+                (control.sleep if control else time.sleep)(profile["frameInterval"])
     except BaseException as error:
         with (output / "events.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps({"event": "stopped", "reason": str(error), "inputs": executor.trace}, ensure_ascii=False) + "\n")
+        if on_event:
+            on_event({"event": "stopped", "reason": str(error)})
         try:
             worker.request({"command": "fail", "reason": str(error)})
             write_report(window.capture(), result if 'result' in locals() else {"cards": []}, output / "stopped")
         except Exception:
             pass
-        raise
+        if not isinstance(error, SessionCancelled):
+            raise
     finally:
+        if control:
+            control.end_action()
         worker.close(); vision.close()

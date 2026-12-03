@@ -179,7 +179,11 @@ class Vision:
         self.profile = profile
         self.detector = Detector()
         self.recognizer = CardRecognizer(profile)
-        self.ocr = OCR(profile["minOcrScore"]) if use_ocr else None
+        try:
+            self.ocr = OCR(profile["minOcrScore"]) if use_ocr else None
+        except BaseException:
+            self.recognizer.close()
+            raise
         self.previous = None
         self.public_board = PublicBoard()
         deck = json.loads((ROOT / "strategy/decks/utopia-ftk.json").read_text(encoding="utf-8"))

@@ -41,8 +41,8 @@ def list_windows():
 
 
 class GameWindow:
-    def __init__(self, title, profile):
-        matches = [w for w in list_windows() if title.casefold() in w["title"].casefold()]
+    def __init__(self, title, profile, hwnd=None):
+        matches = [w for w in list_windows() if w["hwnd"] == hwnd] if hwnd is not None else [w for w in list_windows() if title.casefold() in w["title"].casefold()]
         if len(matches) != 1:
             raise RuntimeError(f"Window title must uniquely select a window; matched {len(matches)}")
         self.hwnd = matches[0]["hwnd"]
@@ -66,6 +66,9 @@ class GameWindow:
         return bool(self.user.GetAsyncKeyState(0x77) & 0x8000)  # F8
 
     def guard(self, expected=None):
+        check = getattr(self, "check_cancel", None)
+        if check:
+            check()
         if self.stop_requested():
             raise InterruptedError("F8 stop requested")
         if self.user.GetForegroundWindow() != self.hwnd:
@@ -74,6 +77,9 @@ class GameWindow:
         if expected is not None and geometry != expected:
             raise InterruptedError("Window moved or resized during action")
         return geometry
+
+    def is_foreground(self):
+        return self.user.GetForegroundWindow() == self.hwnd
 
     def capture(self):
         import mss

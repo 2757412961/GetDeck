@@ -12,6 +12,9 @@ def main():
     parser = argparse.ArgumentParser(description="GetDeck 本地模拟器识别与霍普 FTK 自动化")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("windows", help="列出可选择的窗口（支持任意模拟器）")
+    gui = commands.add_parser("gui", help="打开 PySide6 本地桌面控制台")
+    gui.add_argument("--image", help="打开本地截图进行离线校准")
+    gui.add_argument("--profile", help="载入已保存的校准配置")
     inspect = commands.add_parser("inspect", help="离线识别截图，输出标注图和 JSON")
     inspect.add_argument("--image", required=True); inspect.add_argument("--output", default="automation/local/inspect")
     inspect.add_argument("--profile"); inspect.add_argument("--no-ocr", action="store_true")
@@ -26,6 +29,9 @@ def main():
     run.add_argument("--output", default="automation/local/run"); run.add_argument("--execute", action="store_true")
     run.add_argument("--max-frames", type=int, default=0)
     args = parser.parse_args()
+    if args.command == "gui":
+        from .desktop import launch
+        raise SystemExit(launch(args.image, args.profile))
     if args.command == "windows":
         from .window import list_windows
         print(json.dumps(list_windows(), ensure_ascii=False, indent=2)); return

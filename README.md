@@ -39,6 +39,8 @@ GetDeck 是一个 Master Duel 卡组截图识别，卡组码生成以及分享�
 
 使用 Node.js 20 执行 `npm run strategy:demo` 查看合成观察回放，`npm run test:strategy` 运行策略测试，无需额外安装依赖。策略协议见 [strategy/README.md](strategy/README.md)。另提供 [Windows 模拟器视觉与操作原型](automation/README.md)，连接截图、OCR、卡图匹配和鼠标执行。当前模型对实战手牌的识别仍有限，尚未通过模拟器实战端到端验证。
 
+已提供 **PySide6 本地桌面控制台**：安装 `automation/requirements.txt` 后，运行 `automation/run-gui.ps1` 或双击 `automation/Start-GetDeck.cmd`。支持截图校准、实时观察、双方卡片列表、运行控制与日志，不需要浏览器。原有 Web 卡组识别页面可继续使用。
+
 ## 自行部署：
 1. 安装依赖：npm install
 2. 启动开发：npm run dev
