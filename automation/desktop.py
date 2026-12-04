@@ -1,11 +1,12 @@
+import json
 import copy
 import time
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, Slot, QTimer
-from PySide6.QtGui import QFont, QFontDatabase, QColor, QCloseEvent
+from PySide6.QtCore import Qt, Slot, QTimer, QUrl
+from PySide6.QtGui import QImage, QPixmap, QDesktopServices, QFont, QFontDatabase, QColor, QCloseEvent
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QCheckBox, QSplitter, QTabWidget, QTableWidget, QTableWidgetItem,
@@ -14,6 +15,8 @@ from PySide6.QtWidgets import (
 
 from .config import DATA_DIR, load_profile, validate_profile
 from .layout import detect_layout, unverified_targets
+from .routes import DEFAULT_ROUTE
+from .session import calibration_issue, new_run_directory
 from .desktop_model import CalibrationModel
 from .desktop_view import BoardView
 from .desktop_workers import TaskThread, SessionThread
@@ -87,7 +90,7 @@ class ConsoleWindow(QMainWindow):
         header = QHBoxLayout()
         titles = QVBoxLayout(); titles.setSpacing(3)
         brand = QLabel("GetDeck  /  对局工作台"); brand.setObjectName("brand"); titles.addWidget(brand)
-        subtitle = QLabel("MASTER DUEL   ·   本地运行   ·   霍普 FTK"); subtitle.setObjectName("muted"); titles.addWidget(subtitle)
+        subtitle = QLabel(f"MASTER DUEL   ·   本地运行   ·   {DEFAULT_ROUTE['title']}"); subtitle.setObjectName("muted"); titles.addWidget(subtitle)
         header.addLayout(titles); header.addStretch()
         self.status = QLabel("未连接 · 仅观察"); self.status.setObjectName("status"); header.addWidget(self.status)
         outer.addLayout(header)
@@ -101,7 +104,25 @@ class ConsoleWindow(QMainWindow):
             heading = QLabel(title); heading.setObjectName("section"); box.addWidget(heading)
             label = QLabel(detail); label.setObjectName("muted"); box.addWidget(label)
             self.workflow_details.append(label); workflow.addWidget(card, 1)
-        outer.addLayout(workflow)
+        pages = QTabWidget()
+        self.pages = pages
+        overview = QWidget()
+        overview_layout = QVBoxLayout(overview)
+        overview_layout.addLayout(workflow)
+        self.readiness = QLabel()
+        self.readiness.setWordWrap(True)
+        self.readiness.setObjectName("notice")
+        overview_layout.addWidget(self.readiness)
+        self.home_state = QLabel("等待获取对局画面")
+        self.home_state.setObjectName("hud")
+        overview_layout.addWidget(self.home_state)
+        self.route_layout = overview_layout
+        self.previous_run = QLabel()
+        self.previous_run.setWordWrap(True)
+        overview_layout.addWidget(self.previous_run)
+        self.evidence_button = self._button("查看上次运行截图", self.open_run_image, overview_layout, "quiet")
+        self.refresh_run_history()
+        pages.addTab(overview, "对局")
 
         source = QGroupBox(); controls = QHBoxLayout(source); controls.setContentsMargins(12, 10, 12, 10)
         controls.addWidget(QLabel("画面来源"))
@@ -157,6 +178,9 @@ class ConsoleWindow(QMainWindow):
         self.tabs.setToolTip("只列出检测到的卡片；空列表不能证明该区域为空")
         self.card_detail = QLabel("点击画面中的卡片或列表，查看卡名与候选结果。\n未能确认的卡片会保留为“未知”。")
         self.card_detail.setWordWrap(True); self.card_detail.setObjectName("muted"); rec_layout.addWidget(self.card_detail)
+        self.card_preview = QLabel()
+        self.card_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        rec_layout.addWidget(self.card_preview)
         self.inspector.addTab(recognition, "识别结果")
 
         calibration = QWidget(); calibration.setObjectName("calibrationEditor")
@@ -186,14 +210,14 @@ class ConsoleWindow(QMainWindow):
         self.reviewed.toggled.connect(self._refresh_buttons)
 
         strategy = QWidget(); strategy_layout = QVBoxLayout(strategy); strategy_layout.setContentsMargins(0, 14, 0, 0)
-        title = QLabel("霍普 FTK · 固定路线"); title.setObjectName("section"); strategy_layout.addWidget(title)
+        title = QLabel(f"{DEFAULT_ROUTE['title']} · 固定路线"); title.setObjectName("section"); strategy_layout.addWidget(title)
         hint = QLabel("完成的步骤会显示 ✓。只有游戏画面确认动作生效后，才进入下一步。")
         hint.setWordWrap(True); hint.setObjectName("muted"); strategy_layout.addWidget(hint)
         self.steps = QListWidget()
         for index, (_, title) in enumerate(STEPS, 1):
             self.steps.addItem(f"{index:02d}  {title}"); self.steps.item(index - 1).setForeground(QColor("#94a7c1"))
-        strategy_layout.addWidget(self.steps); self.inspector.addTab(strategy, "执行路线")
-        horizontal.addWidget(side); horizontal.setStretchFactor(0, 1); horizontal.setSizes([980, 380]); outer.addWidget(horizontal, 1)
+        strategy_layout.addWidget(self.steps); self.route_layout.addWidget(strategy, 1)
+        horizontal.addWidget(side); horizontal.setStretchFactor(0, 1); horizontal.setSizes([980, 380]); pages.addTab(horizontal, "识别与校准"); outer.addWidget(pages, 1)
 
         self.notice = QLabel("从“选择模拟器窗口”或“导入截图”开始。导入截图后，可以直接体验识别和校准。")
         self.notice.setWordWrap(True); self.notice.setObjectName("notice"); outer.addWidget(self.notice)
@@ -215,6 +239,27 @@ class ConsoleWindow(QMainWindow):
         outer.addWidget(self.logs)
         self.windows.currentIndexChanged.connect(self._refresh_buttons)
         self.inspector.currentChanged.connect(lambda index: self.mode.setCurrentIndex(0) if index != 1 else None)
+
+    def refresh_run_history(self):
+        self.last_image = None
+        self.previous_run.setText("尚无运行记录")
+        for path in sorted((DATA_DIR / "runs").glob("*/summary.json"), reverse=True):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+                outcome = {"ended": "结束", "complete": "完成", "failed": "失败", "stopped": "中止"}[record["status"]]
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            self.previous_run.setText(f"上次运行 · {outcome} · {record.get('reason') or record.get('window', '')}")
+            for name in ("stopped.png", "complete.png", "latest.png"):
+                if (path.parent / name).is_file():
+                    self.last_image = path.parent / name
+                    break
+            break
+        self.evidence_button.setVisible(self.last_image is not None)
+
+    def open_run_image(self):
+        if self.last_image:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_image)))
 
     def _button(self, text, callback, layout, name=None):
         button = QPushButton(text)
@@ -257,6 +302,7 @@ class ConsoleWindow(QMainWindow):
     def open_image_path(self, path, preserve_profile=False):
         image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
         self.model.set_source(image, preserve_profile)
+        self.pages.setCurrentIndex(1)
         self.reviewed.setChecked(bool(self.model.profile.get("calibrated")))
         self.result = {}; self.current_image = self.model.image
         self.mode.setCurrentIndex(0)
@@ -302,6 +348,7 @@ class ConsoleWindow(QMainWindow):
                     if self.windows.itemData(index)["hwnd"] == previous["hwnd"]: self.windows.setCurrentIndex(index); break
             self.log(f"已找到 {self.windows.count() - 1} 个可选窗口")
         elif tag == "capture":
+            self.pages.setCurrentIndex(1)
             self.model.set_source(value, preserve_profile=True)
             self.reviewed.setChecked(bool(self.model.profile.get("calibrated")))
             self.current_image = self.model.image; self.result = {}
@@ -339,6 +386,7 @@ class ConsoleWindow(QMainWindow):
         self._threads.discard(thread)
         if isinstance(thread, TaskThread): self._busy_tags.discard(thread.tag)
         if thread is self.session:
+            self.refresh_run_history()
             self.session = None
             self.pause_button.setText("暂停")
             if not self._failed_session and self.status.text() not in ("对局完成", "需要检查"):
@@ -424,6 +472,9 @@ class ConsoleWindow(QMainWindow):
         phase = PHASES.get(hud.get("phase"), "未识别")
         self.hud.setText(f"回合 {hud.get('turnNumber') or '—'}    ·    {phase}\n我方 LP {hud.get('selfLp') if hud.get('selfLp') is not None else '—'}    /    对方 LP {hud.get('opponentLp') if hud.get('opponentLp') is not None else '—'}")
         self.image_info.setText(f"{image.shape[1]} × {image.shape[0]}  ·  {'实时画面' if self.session else '离线截图'}  ·  格子虚线为推算，卡框不代表身份已确认")
+        own = [c for c in result.get("cards", []) if c.get("controller") == "self"]
+        matched = sum(c.get("cardId") is not None for c in own)
+        self.home_state.setText(f"{self.hud.text()}\n我方检出 {len(own)} 张，已识别 {matched} 张")
         groups = [[], [], []]
         for card in result.get("cards", []):
             controller = card.get("controller")
@@ -438,8 +489,28 @@ class ConsoleWindow(QMainWindow):
 
     @Slot(object)
     def show_card(self, card):
-        candidates = "、".join(c.get("name", "未知") for c in card.get("candidates", [])[:3])
-        self.card_detail.setText(f"{card.get('name') or '身份未知'}\n{REGIONS.get(card.get('region'), '区域未知')}\n" + ("候选：" + candidates if candidates else "当前没有可靠候选"))
+        matches = card.get("candidates", [])
+        names = "、".join(f"{match.get('name', '未知')}（{match.get('distance', '—')}）" for match in matches[:3])
+        description = [card.get("name") or "身份未知", REGIONS.get(card.get("region"), "区域未知")]
+        if names:
+            description.append("候选及哈希距离：" + names)
+        if card.get("cardId") is None:
+            if len(matches) < 2:
+                description.append("候选不足，无法比较")
+            elif matches[0]["distance"] > self.model.profile["maxHashDistance"]:
+                description.append("最近候选与截图差异过大")
+            else:
+                description.append("前两名候选过于接近")
+        self.card_detail.setText("\n".join(description))
+        self.card_preview.clear()
+        if self.current_image is not None and card.get("box"):
+            height, width = self.current_image.shape[:2]
+            left, top, right, bottom = map(round, card["box"])
+            patch = self.current_image[max(0, top):min(height, bottom), max(0, left):min(width, right)]
+            if patch.size:
+                rgb = cv2.cvtColor(patch, cv2.COLOR_BGR2RGB)
+                image = QImage(rgb.data, rgb.shape[1], rgb.shape[0], rgb.strides[0], QImage.Format.Format_RGB888)
+                self.card_preview.setPixmap(QPixmap.fromImage(image).scaledToHeight(96, Qt.TransformationMode.SmoothTransformation))
 
     def table_card_clicked(self, row, column):
         self.show_card(self.sender().item(row, column).data(Qt.ItemDataRole.UserRole))
@@ -455,7 +526,13 @@ class ConsoleWindow(QMainWindow):
         for index, (_, title) in enumerate(STEPS):
             self.steps.item(index).setText(f"{index + 1:02d}  {title}")
             self.steps.item(index).setForeground(QColor("#94a7c1"))
-        self.session = SessionThread(self.model.profile, target, DATA_DIR / "desktop-run", execute, self)
+        try:
+            output = new_run_directory(DATA_DIR / "runs")
+        except OSError as error:
+            self.session_failed(f"无法建立运行记录：{error}")
+            return
+        self.log(f"本次记录：{output}")
+        self.session = SessionThread(self.model.profile, target, output, execute, self)
         self.session.frame.connect(self.on_frame); self.session.event.connect(self.on_event)
         self.session.failed.connect(self.session_failed); self.session.finished.connect(self.thread_finished)
         self._threads.add(self.session)
@@ -523,12 +600,21 @@ class ConsoleWindow(QMainWindow):
         active = self.session is not None; busy = bool(self._busy_tags); idle = not active and not busy and not self._closing
         target = self.windows.currentData() is not None
         has_image = self.model.source is not None
-        verified = bool(self.model.profile.get("calibrated")) and not unverified_targets(self.model.profile)
+        issue = calibration_issue(self.model.profile)
+        verified = not issue
+        conditions = []
+        if not target:
+            conditions.append("请选择游戏窗口")
+        if issue:
+            conditions.append(issue)
+        elif not self.reviewed.isChecked():
+            conditions.append("请核对当前校准")
+        self.readiness.setText("开始前：" + " · ".join(conditions) if conditions else "窗口与校准已就绪，启动后检查起手和当前阶段")
         self.workflow_details[0].setText("已选择模拟器窗口" if target else "已导入截图 · 离线模式" if has_image else "选择模拟器窗口，或导入游戏截图")
         self.workflow_details[1].setText("校准已保存 · 可用于执行" if verified else "已有画面 · 请定位并核对牌桌" if has_image else "获取画面后，框选并定位牌桌")
         self.workflow_details[2].setText("运行中 · 可暂停或按 F8 停止" if active else "识别处理中，请稍候…" if busy else "选择窗口后可观察 · 校准后可执行")
         self.observe_button.setEnabled(idle and target)
-        self.execute_button.setEnabled(idle and target and self.reviewed.isChecked() and bool(self.model.profile.get("calibrated")) and not unverified_targets(self.model.profile))
+        self.execute_button.setEnabled(idle and not conditions)
         self.pause_button.setEnabled(active and not self._closing); self.stop_button.setEnabled(active)
         for widget in (self.windows, self.refresh_button, self.open_button, self.load_button, self.mode, self.target, self.phase_color, self.reviewed): widget.setEnabled(idle)
         self.capture_button.setEnabled(idle and target)

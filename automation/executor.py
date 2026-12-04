@@ -49,7 +49,7 @@ class Executor:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             frame = self.frame()
-            box = self.vision.card_in_dialog(frame, card_id, exclude=exclude)
+            box = self.vision.card_in_dialog(frame, card_id, self.tracker.names[card_id], exclude=exclude)
             if box:
                 self.click(center(box), f"Recognized card selection: {card_id}")
                 return box
@@ -70,7 +70,7 @@ class Executor:
             return False
         key, effect = expected
         source = bindings[key]
-        name = self.vision.names[self.tracker.card(source)["cardId"]]
+        name = self.tracker.names[self.tracker.card(source)["cardId"]]
         # Require a distinctive name suffix, not generic '是否发动'.
         name_tail = normalize(name)[-5:]
         if not any(name_tail in normalize(t["text"]) for t in tokens):
@@ -204,7 +204,7 @@ class Executor:
             self.click(center(self.tracker.positions[action["targetInstanceId"]]), "Inspect XYZ materials")
             self.button("materials")
             cid = self.tracker.card(action["cardInstanceId"])["cardId"]
-            if self.vision.card_in_dialog(self.frame(), cid) is None:
+            if self.vision.card_in_dialog(self.frame(), cid, self.tracker.names[cid]) is None:
                 raise RuntimeError("Attached material could not be visually verified")
             evidence["materialVerified"] = action["cardInstanceId"]
             self.button("no")
@@ -226,7 +226,7 @@ class Executor:
             self.button("atk")
             self.button("confirm", timeout=1, optional=True)
             # Require the resulting named burn prompt; absence of chain text alone proves nothing.
-            source_name = normalize(self.vision.names[11076])[-5:]
+            source_name = normalize(self.tracker.names[11076])[-5:]
             while True:
                 tokens = self.vision.texts(self.frame())
                 if any(re.search(r"CHAIN\s*[2-9]|连锁\s*[2-9]|連鎖\s*[2-9]", t["text"], re.I) for t in tokens):

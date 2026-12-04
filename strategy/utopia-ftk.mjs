@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { RuleEngine } from './engine.mjs';
 
 export const CARD = Object.freeze({
@@ -5,16 +6,8 @@ export const CARD = Object.freeze({
     numeron: 12544, manipulator: 11076, rankup: 16473, wok: 5978,
 });
 const NORMALS = new Set([6400, 9621, 9979, 15964, 16467, 21414, 21773]);
-const STEPS = [
-    ['sage', '特殊召唤升华贤者'], ['normal', '通常召唤另一只四星怪兽'],
-    ['utopia', '超量召唤 No.39 霍普'], ['search', '检索乌托邦之力'],
-    ['ray', '叠放霍普雷'], ['rankup', '升阶召唤龙皇霍普'],
-    ['numeron', '龙皇召唤源数龙'], ['attach', '为源数龙附加素材'],
-    ['boost', '提升源数龙攻击力'], ['set', '盖放中华锅'],
-    ['end', '结束己方回合'], ['manipulator', '对手回合召唤 No.43'],
-    ['settleManipulator', '跳过不需要的附加素材效果'],
-    ['wok', '解放源数龙并按攻击力回血'], ['burn', '发动 No.43 伤害效果'],
-];
+const catalog = JSON.parse(readFileSync(new URL('./routes.json', import.meta.url), 'utf8'));
+const STEPS = catalog.routes['utopia-ftk'].steps;
 
 const card = (s, id) => s.cards.find(c => c.instanceId === id);
 const inZone = (s, id, zone) => card(s, id)?.zone === zone && card(s, id)?.owner === 'self';
@@ -49,7 +42,7 @@ export class UtopiaFtkStrategy {
 
     get step() { return STEPS[this.index]?.[0] ?? 'victory'; }
 
-    next(state) {
+    next(state, { prepareOnly = false } = {}) {
         if (this.engine.paused) return { status: 'paused', reason: '需要人工检查后重新开始策略' };
         if (this.pendingSince !== null && this.now() - this.pendingSince >= this.actionTimeoutMs) {
             return this.engine.pause('操作结果确认超时，停止并等待人工检查');
@@ -57,7 +50,7 @@ export class UtopiaFtkStrategy {
         if (!Number.isSafeInteger(state?.revision) || state.revision <= this.revision) {
             return { status: 'wait', reason: '等待更新的完整观察' };
         }
-        this.revision = state.revision;
+        if (!prepareOnly) this.revision = state.revision;
         const error = this.validate(state);
         if (error) return this.engine.pause(error);
         if (state.deckId !== 'utopia-ftk') return this.engine.pause('卡组与霍普 FTK 策略不匹配');
@@ -80,6 +73,11 @@ export class UtopiaFtkStrategy {
         // Search is unnecessary if the configured copy was drawn. Do not skip an in-flight effect.
         if (this.step === 'search' && !this.engine.pending && !state.promptPending && inZone(state, this.bindings.rankup, 'hand')) this.index++;
         if (this.step === 'settleManipulator' && !this.engine.pending && !state.promptPending) this.index++;
+        if (prepareOnly) {
+            const offer = this.proposal(state);
+            const action = offer && !this.engine.pending && this.select({ ...state, legalActions: [offer] }, this.step);
+            return action ? { status: 'probe', action } : { status: 'wait' };
+        }
         const result = this.engine.next(state);
         if (result.status === 'action') this.pendingSince = this.now();
         if (result.status === 'confirmed') { this.index++; this.pendingSince = null; }
@@ -142,6 +140,32 @@ export class UtopiaFtkStrategy {
         const expected = effects[this.step];
         return Boolean(expected && s.prompt?.effect === expected[0]
             && s.prompt?.sourceInstanceId === this.bindings[expected[1]]);
+    }
+
+    proposal(s) {
+        const b = this.bindings;
+        const id = s.revision + ':' + this.step;
+        const act = (kind, key, params = {}) => ({ id, kind, cardInstanceId: b[key], ...params });
+        switch (this.step) {
+            case 'sage': return act('specialSummon', 'sage');
+            case 'normal': return act('normalSummon', 'normal');
+            case 'utopia': return act('xyzSummon', 'utopia', { materialInstanceIds: [b.sage, b.normal] });
+            case 'ray': return act('xyzSummon', 'ray', { materialInstanceIds: [b.utopia] });
+            case 'rankup': return act('activateSpell', 'rankup', { targetInstanceId: b.ray, summonInstanceId: b.dragonar });
+            case 'numeron': case 'manipulator':
+                return act('activateEffect', 'dragonar', { effect: 'dragonarSummon', summonInstanceId: b[this.step],
+                    detachInstanceIds: this.step === 'numeron' ? [b.sage, b.normal] : materials(s, b.dragonar).slice(0, 2) });
+            case 'search': return act(inZone(s, b.rankup, 'hand') ? 'declineEffect' : 'activateEffect',
+                'utopia', { effect: 'ascendedSearch', searchCardId: CARD.rankup });
+            case 'attach': case 'settleManipulator': return act(this.step === 'attach' ? 'activateEffect' : 'declineEffect',
+                'rankup', { effect: 'attachUtopiforce', targetInstanceId: b.numeron });
+            case 'boost': return act('activateEffect', 'numeron', { effect: 'numeronBoost', detachInstanceIds: [b.rankup] });
+            case 'set': return act('setSpell', 'wok');
+            case 'end': return { id, kind: 'endTurn' };
+            case 'wok': return act('activateSpell', 'wok', { tributeInstanceId: b.numeron, stat: 'atk' });
+            case 'burn': return act('activateEffect', 'manipulator', { effect: 'manipulatorBurn' });
+            default: return null;
+        }
     }
 
     select(s, step) {

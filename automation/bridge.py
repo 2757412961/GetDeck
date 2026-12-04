@@ -3,6 +3,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 
 from .config import ROOT
 
@@ -15,6 +16,7 @@ def node_executable():
 class NodeBridge:
     def __init__(self, script, timeout=60):
         self.timeout = timeout
+        self.check_cancel = None
         self.process = subprocess.Popen(
             [node_executable(), str(ROOT / script)], cwd=ROOT, stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=None, encoding="utf-8", bufsize=1,
@@ -34,11 +36,19 @@ class NodeBridge:
             raise RuntimeError("Node worker exited")
         self.process.stdin.write(json.dumps(value, ensure_ascii=False) + "\n")
         self.process.stdin.flush()
-        try:
-            line = self.responses.get(timeout=self.timeout)
-        except queue.Empty as error:
-            self.close()
-            raise TimeoutError("Node worker response timed out") from error
+        deadline = time.monotonic() + self.timeout
+        while True:
+            if self.check_cancel:
+                self.check_cancel()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self.close()
+                raise TimeoutError("Node worker response timed out")
+            try:
+                line = self.responses.get(timeout=min(0.05, remaining) if self.check_cancel else remaining)
+                break
+            except queue.Empty:
+                continue
         if line is None:
             raise RuntimeError("Node worker closed its output")
         result = json.loads(line)

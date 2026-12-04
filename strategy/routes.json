@@ -1,0 +1,73 @@
+{
+  "default": "utopia-ftk",
+  "routes": {
+    "utopia-ftk": {
+      "title": "霍普 FTK",
+      "deck": "decks/utopia-ftk.json",
+      "module": "./utopia-ftk.mjs",
+      "entry": "UtopiaFtkStrategy",
+      "steps": [
+        [
+          "sage",
+          "特殊召唤升华贤者"
+        ],
+        [
+          "normal",
+          "通常召唤另一只四星怪兽"
+        ],
+        [
+          "utopia",
+          "超量召唤 No.39 霍普"
+        ],
+        [
+          "search",
+          "检索乌托邦之力"
+        ],
+        [
+          "ray",
+          "叠放霍普雷"
+        ],
+        [
+          "rankup",
+          "升阶召唤龙皇霍普"
+        ],
+        [
+          "numeron",
+          "召唤源数龙"
+        ],
+        [
+          "attach",
+          "为源数龙附加素材"
+        ],
+        [
+          "boost",
+          "确认源数龙攻击力提升"
+        ],
+        [
+          "set",
+          "盖放中华锅"
+        ],
+        [
+          "end",
+          "结束己方回合"
+        ],
+        [
+          "manipulator",
+          "对手回合召唤 No.43"
+        ],
+        [
+          "settleManipulator",
+          "处理可选效果提示"
+        ],
+        [
+          "wok",
+          "中华锅回血"
+        ],
+        [
+          "burn",
+          "No.43 伤害效果"
+        ]
+      ]
+    }
+  }
+}

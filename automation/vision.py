@@ -186,8 +186,6 @@ class Vision:
             raise
         self.previous = None
         self.public_board = PublicBoard()
-        deck = json.loads((ROOT / "strategy/decks/utopia-ftk.json").read_text(encoding="utf-8"))
-        self.names = {c["konamiId"]: c["nameZh"] for c in deck["main"] + deck["extra"]}
 
     def texts(self, image, region=None):
         if not self.ocr:
@@ -268,9 +266,8 @@ class Vision:
                 "turnPlayer": None if color is None else "self" if color == self.profile["selfPhaseColor"] else "opponent",
                 "chainPending": bool(re.search(r"CHAIN\s*\d|连锁\s*\d|連鎖\s*\d", all_text, re.I)), "winner": winner}
 
-    def card_in_dialog(self, image, card_id, exclude=()):
+    def card_in_dialog(self, image, card_id, name, exclude=()):
         tokens = self.texts(image, "dialog")
-        name = self.names[card_id]
         # OCR is an additional signal; require the card's name rather than effect text fragments.
         candidates = [t for t in tokens if len(normalize(t["text"])) >= 3
                       and difflib.SequenceMatcher(None, normalize(name), normalize(t["text"])).ratio() >= 0.88]

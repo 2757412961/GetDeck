@@ -4,34 +4,51 @@ from pathlib import Path
 
 from .bridge import NodeBridge
 from .executor import Executor
-from .tracker import Tracker, candidates
+from .tracker import Tracker
 from .vision import Vision, write_report
 from .window import GameWindow
-from .layout import unverified_targets
+from .session import calibration_issue
 from .control import SessionCancelled
 
 
 def run(profile, title, output, execute=False, max_frames=0, *, control=None, on_frame=None, on_event=None, target_hwnd=None, startup_delay=5):
-    output = Path(output); output.mkdir(parents=True, exist_ok=True)
+    from .session import RunReport
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    with RunReport(output, title, execute) as report:
+        def publish(event):
+            report.record(event)
+            if on_event:
+                on_event(event)
+        return _run(profile, title, output, execute, max_frames, control, on_frame,
+                    publish, target_hwnd, startup_delay)
+
+
+def _run(profile, title, output, execute, max_frames, control, on_frame, on_event,
+         target_hwnd, startup_delay):
     window = GameWindow(title, profile, hwnd=target_hwnd) if target_hwnd is not None else GameWindow(title, profile)
     if control:
         window.check_cancel = control.check
         control.check()
-    if execute and profile["calibrated"] is not True:
-        raise RuntimeError("先运行 calibrate 并保存校准配置，再启用 --execute")
-    if execute and unverified_targets(profile):
-        raise RuntimeError("点击目标尚未获得定位证据，请重新校准：" + ", ".join(unverified_targets(profile)))
+    if execute:
+        issue = calibration_issue(profile)
+        if issue:
+            raise RuntimeError(f"{issue}（calibrate）")
     if execute and list(window.geometry()[2:]) != profile["referenceSize"]:
         raise RuntimeError("游戏区域尺寸与校准配置不一致；请恢复尺寸或重新校准")
     tracker = Tracker(strict_start=execute)
     vision = Vision(profile)
-    executor = Executor(window, vision, tracker, profile)
+    executor = Executor(window, vision, tracker, profile) if execute else None
     try:
-        worker = NodeBridge("strategy/service.mjs")
+        worker = NodeBridge("strategy/service.mjs") if execute else None
+        if control:
+            vision.recognizer.bridge.check_cancel = control.check
+            if worker:
+                worker.check_cancel = control.check
     except BaseException:
         vision.close()
         raise
-    step, bindings, awaiting = "sage", None, False
+    step, bindings, awaiting = None, None, False
     count, unreadable_since = 0, None
     try:
         with (output / "events.jsonl").open("a", encoding="utf-8") as log:
@@ -68,6 +85,7 @@ def run(profile, title, output, execute=False, max_frames=0, *, control=None, on
                 window.guard()
                 image = window.capture()
                 result = vision.analyze(image)
+                analyzed_image = image
                 if on_frame:
                     on_frame(image.copy(), result)
                 if control:
@@ -92,20 +110,16 @@ def run(profile, title, output, execute=False, max_frames=0, *, control=None, on
                         executor.optional_prompt(state, step, bindings)
                         # A generic yes/no popup is not sufficient to identify the source effect.
                         if not awaiting and state["stable"] and not state["chainPending"] and not state["interrupted"] and not state.get("winner"):
-                            proposed_step = step
-                            if step == "search" and not state["promptPending"] and bindings and tracker.card(bindings["rankup"])["zone"] == "hand": proposed_step = "ray"
-                            if step == "settleManipulator" and not state["promptPending"]: proposed_step = "wok"
-                            if proposed_step in ("manipulator", "wok"):
-                                from .vision import find_text
-                                state["responseWindow"] = find_text(result["texts"], profile["menu"]["yes"]) is not None
-                            offers = candidates(state, proposed_step, dict(bindings) if bindings else None)
-                            # Verify source menu and current UI before presenting an action as legal.
-                            right_window = state["turnPlayer"] == "self" if proposed_step not in ("manipulator", "wok", "burn") else state["responseWindow"] or state["promptPending"]
-                            if offers and right_window:
+                            from .vision import find_text
+                            if not state["promptPending"]:
+                                state["responseWindow"] = find_text(result.get("texts", []), profile["menu"]["yes"]) is not None
+                            plan = worker.request({"command": "prepare", "state": state})
+                            if plan["decision"]["status"] == "probe":
+                                offer = plan["decision"]["action"]
                                 if control and not control.begin_action():
                                     continue
-                                executor.probe(offers[0], state)
-                                state["legalActions"] = offers
+                                executor.probe(offer, state)
+                                state["legalActions"] = [offer]
                         response = worker.request({"state": state})
                         decision, step, bindings = response["decision"], response["step"], response["bindings"]
                         emit({"frame": count, "decision": decision, "step": step})
@@ -130,12 +144,12 @@ def run(profile, title, output, execute=False, max_frames=0, *, control=None, on
                 (control.sleep if control else time.sleep)(profile["frameInterval"])
     except BaseException as error:
         with (output / "events.jsonl").open("a", encoding="utf-8") as log:
-            log.write(json.dumps({"event": "stopped", "reason": str(error), "inputs": executor.trace}, ensure_ascii=False) + "\n")
+            log.write(json.dumps({"event": "stopped", "reason": str(error), "inputs": executor.trace if executor else []}, ensure_ascii=False) + "\n")
         if on_event:
             on_event({"event": "stopped", "reason": str(error)})
         try:
-            worker.request({"command": "fail", "reason": str(error)})
-            write_report(window.capture(), result if 'result' in locals() else {"cards": []}, output / "stopped")
+            if 'result' in locals():
+                write_report(analyzed_image, result, output / "stopped")
         except Exception:
             pass
         if not isinstance(error, SessionCancelled):
@@ -143,4 +157,8 @@ def run(profile, title, output, execute=False, max_frames=0, *, control=None, on
     finally:
         if control:
             control.end_action()
-        worker.close(); vision.close()
+        try:
+            if worker is not None:
+                worker.close()
+        finally:
+            vision.close()

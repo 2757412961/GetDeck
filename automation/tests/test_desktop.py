@@ -61,7 +61,7 @@ class ControlTests(unittest.TestCase):
         def frame(image, result):
             frames.append(image); control.stop("test stop")
         with tempfile.TemporaryDirectory() as directory, patch("automation.runtime.GameWindow", return_value=window), \
-             patch("automation.runtime.Vision", return_value=vision), patch("automation.runtime.NodeBridge"), \
+             patch("automation.runtime.Vision", return_value=vision), patch("automation.runtime.NodeBridge", side_effect=AssertionError("observe started strategy")), \
              patch("automation.runtime.write_report"), patch("builtins.print"):
             run(load_profile(), "test", directory, control=control, on_frame=frame, on_event=events.append, startup_delay=0)
         self.assertEqual(len(frames), 1)
@@ -74,7 +74,7 @@ class ControlTests(unittest.TestCase):
         vision = Mock(); vision.analyze.return_value = {"cards": [], "hud": {}, "stable": True}
         events, frames = [], []
         with tempfile.TemporaryDirectory() as directory, patch("automation.runtime.GameWindow", return_value=window), \
-             patch("automation.runtime.Vision", return_value=vision), patch("automation.runtime.NodeBridge"), \
+             patch("automation.runtime.Vision", return_value=vision), patch("automation.runtime.NodeBridge", side_effect=AssertionError("observe started strategy")), \
              patch("automation.runtime.write_report"), patch("automation.runtime.time.sleep"), patch("builtins.print"):
             run(load_profile(), "test", directory, max_frames=2, on_event=events.append,
                 on_frame=lambda image, result: frames.append(image), startup_delay=0)

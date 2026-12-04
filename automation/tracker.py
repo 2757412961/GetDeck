@@ -2,6 +2,7 @@ import copy
 import json
 import math
 
+from .routes import DEFAULT_ROUTE, DEFAULT_ID
 from .config import ROOT
 from .vision import normalize, overlap
 from .board import PublicBoard, unsupported_board
@@ -18,7 +19,9 @@ class Tracker:
     def __init__(self, strict_start=True):
         self.strict_start = strict_start
         self.public_board = PublicBoard()
-        deck = json.loads((ROOT / "strategy/decks/utopia-ftk.json").read_text(encoding="utf-8"))
+        deck = {"main": [], "extra": []}
+        if strict_start:
+            deck = json.loads((ROOT / "strategy" / DEFAULT_ROUTE["deck"]).read_text(encoding="utf-8"))
         self.names = {c["konamiId"]: c["nameZh"] for c in deck["main"] + deck["extra"]}
         self.cards = []
         for section in ("main", "extra"):
@@ -48,7 +51,9 @@ class Tracker:
 
     def observe(self, result):
         hud = result["hud"]
-        public_field = self.public_board.observe(result)
+        public_field = result.get("publicField")
+        if public_field is None:
+            public_field = self.public_board.observe(result)
         if hud.get("winner") and self.last_state is not None:
             self.revision += 1
             return {**copy.deepcopy(self.last_state), "revision": self.revision, "winner": hud["winner"], "legalActions": [], "publicField": public_field}, None
@@ -56,7 +61,7 @@ class Tracker:
             return None, "HUD 未完整识别：生命值、回合或阶段未知"
         if not self.strict_start:
             self.revision += 1
-            self.last_state = {"revision": self.revision, "deckId": "utopia-ftk", **hud,
+            self.last_state = {"revision": self.revision, "deckId": None, **hud,
                                "stable": result["stable"], "promptPending": False, "interrupted": False,
                                "normalSummonAvailable": None, "cards": [], "publicField": public_field,
                                "legalActions": [], "responseWindow": False, "lastEvent": None}
@@ -97,7 +102,7 @@ class Tracker:
         if not self.pending and any(c["zone"] in ("hand", "monster") and c["instanceId"] not in mapping for c in self.cards):
             return None, "已跟踪的手牌或场上卡片未在当前画面确认"
         self.revision += 1
-        state = {"revision": self.revision, "deckId": "utopia-ftk", **hud,
+        state = {"revision": self.revision, "deckId": DEFAULT_ID, **hud,
                  "stable": result["stable"], "promptPending": False,
                  "interrupted": unsupported_board(public_field) is not None,
                  "boardStopReason": unsupported_board(public_field), "publicField": public_field,
@@ -178,37 +183,3 @@ class Tracker:
         if ok:
             self.inference_log.append({"action": a["id"], "hiddenState": "materials and normal-summon usage inferred from confirmed route transition"})
             self.pending = None
-
-
-def candidates(state, step, bindings=None):
-    """Candidate semantic actions; executor must still verify actual UI availability before input."""
-    b = bindings or {}
-    cards = state["cards"]
-    def find(cid, zone):
-        return next((c["instanceId"] for c in cards if c["cardId"] == cid and c["zone"] == zone), None)
-    if not b:
-        for key, cid in IDS.items(): b[key] = find(cid, "hand" if key in ("sage", "wok") else "deck" if key == "rankup" else "extra")
-        b["rankup"] = find(IDS["rankup"], "hand") or b["rankup"]
-        b["normal"] = next((c["instanceId"] for c in cards if c["zone"] == "hand" and c.get("level") == 4 and c["instanceId"] != b["sage"]), None)
-    if not all(b.get(key) for key in (*IDS, "normal")):
-        return []
-    def c(key): return next((c for c in cards if c["instanceId"] == b.get(key)), {})
-    a = {"id": f"{state['revision']}:{step}"}
-    if step in ("sage", "normal"):
-        a.update(kind="specialSummon" if step == "sage" else "normalSummon", cardInstanceId=b[step])
-    elif step in ("utopia", "ray"):
-        a.update(kind="xyzSummon", cardInstanceId=b[step], materialInstanceIds=[b["sage"], b["normal"]] if step == "utopia" else [b["utopia"]])
-    elif step == "rankup": a.update(kind="activateSpell", cardInstanceId=b["rankup"], targetInstanceId=b["ray"], summonInstanceId=b["dragonar"])
-    elif step in ("numeron", "manipulator"):
-        a.update(kind="activateEffect", cardInstanceId=b["dragonar"], effect="dragonarSummon", summonInstanceId=b[step], detachInstanceIds=c("dragonar").get("materials", [])[:2])
-    elif step == "search":
-        a.update(kind="declineEffect" if c("rankup").get("zone") == "hand" else "activateEffect", cardInstanceId=b["utopia"], effect="ascendedSearch", searchCardId=IDS["rankup"])
-    elif step in ("attach", "settleManipulator"):
-        a.update(kind="activateEffect" if step == "attach" else "declineEffect", cardInstanceId=b["rankup"], effect="attachUtopiforce", targetInstanceId=b["numeron"])
-    elif step == "boost": a.update(kind="activateEffect", cardInstanceId=b["numeron"], effect="numeronBoost", detachInstanceIds=[b["rankup"]])
-    elif step == "set": a.update(kind="setSpell", cardInstanceId=b["wok"])
-    elif step == "end": a.update(kind="endTurn")
-    elif step == "wok": a.update(kind="activateSpell", cardInstanceId=b["wok"], tributeInstanceId=b["numeron"], stat="atk")
-    elif step == "burn": a.update(kind="activateEffect", cardInstanceId=b["manipulator"], effect="manipulatorBurn")
-    else: return []
-    return [a]

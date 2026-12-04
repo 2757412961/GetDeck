@@ -175,3 +175,25 @@ test('CLI demo succeeds; invalid JSON exits with an error', () => {
     const invalid = spawnSync(process.execPath, [cli], { input: '{invalid}\n', encoding: 'utf8' });
     assert.equal(invalid.status, 1);
 });
+
+test('menu preparation proposes each move and only confirmed observations advance the route', () => {
+    for (const options of [{}, {rankupInHand: true, attachPrompt: false}]) {
+        const strategy = new UtopiaFtkStrategy();
+        const frames = demoObservations(options);
+        for (const frame of frames) {
+            const expectedAction = frame.legalActions[0];
+            frame.legalActions = [];
+            if (expectedAction) {
+                const plan = strategy.next(frame, {prepareOnly: true});
+                assert.equal(plan.status, 'probe');
+                assert.equal(plan.action.kind, expectedAction.kind);
+                assert.equal(plan.action.cardInstanceId, expectedAction.cardInstanceId);
+                frame.legalActions = [plan.action];
+            }
+            const decision = strategy.next(frame);
+            assert.ok(['confirmed', 'action', 'wait', 'complete'].includes(decision.status), JSON.stringify(decision));
+            if (expectedAction) assert.equal(decision.status, 'action');
+        }
+        assert.equal(strategy.step, 'victory');
+    }
+});

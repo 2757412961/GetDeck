@@ -12,7 +12,7 @@ import numpy as np
 from automation.bridge import NodeBridge
 from automation.config import load_profile, pixels, zone_at
 from automation.executor import Executor
-from automation.tracker import Tracker, candidates
+from automation.tracker import Tracker
 from automation.vision import OCR, Vision, card_quads, find_text, overlap
 from automation.window import GameWindow
 
@@ -25,6 +25,11 @@ def observation(cards):
 
 def detection(card_id, region="hand", x=100):
     return {"cardId": card_id, "region": region, "box": [x, 800 if region == "hand" else 500, x + 70, 950 if region == "hand" else 650]}
+
+
+def starter_action(state):
+    sage = next(c for c in state["cards"] if c["cardId"] == 15964 and c["zone"] == "hand")
+    return {"id": "test-summon", "kind": "specialSummon", "cardInstanceId": sage["instanceId"]}
 
 
 class GeometryTests(unittest.TestCase):
@@ -96,7 +101,7 @@ class TrackerTests(unittest.TestCase):
     def test_state_does_not_advance_just_because_an_action_was_sent(self):
         tracker = Tracker(); state, error = tracker.observe(self.starter())
         self.assertIsNone(error)
-        action = candidates(state, "sage")[0]
+        action = starter_action(state)
         tracker.record_action(action, state)
         state2, _ = tracker.observe(self.starter())
         self.assertEqual(tracker.card(action["cardInstanceId"])["zone"], "hand")
@@ -161,7 +166,7 @@ class InputGuardsTests(unittest.TestCase):
         vision = Mock(); vision.recognizer.identify.return_value = {"cardId": 9979}
         executor = Executor(window, vision, tracker, load_profile())
         with self.assertRaisesRegex(RuntimeError, "identity changed"):
-            executor.probe(candidates(state, "sage")[0], state)
+            executor.probe(starter_action(state), state)
         window.click.assert_not_called()
 
     def test_live_execution_requires_calibrated_layout_before_loading_models(self):
@@ -184,8 +189,10 @@ class BridgeTests(unittest.TestCase):
         tracker = Tracker()
         image = observation([detection(15964, x=100), detection(9979, x=200), detection(5978, x=300)])
         state, error = tracker.observe(image); self.assertIsNone(error)
-        state["legalActions"] = candidates(state, "sage")
         with NodeBridge("strategy/service.mjs") as bridge:
+            plan = bridge.request({"command": "prepare", "state": state})
+            self.assertEqual(plan["decision"]["status"], "probe")
+            state["legalActions"] = [plan["decision"]["action"]]
             response = bridge.request({"state": state})
             self.assertEqual(response["decision"]["status"], "action")
             self.assertEqual(response["decision"]["action"]["kind"], "specialSummon")
