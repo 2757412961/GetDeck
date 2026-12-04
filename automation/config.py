@@ -44,6 +44,7 @@ DEFAULT = {
         "attackPosition": ["攻击表示", "攻击位置", "攻擊表示"],
         "atk": ["攻击力", "攻擊力", "ATK"],
         "materials": ["素材确认", "素材確認", "查看素材", "超量素材", "素材"],
+        "closeMaterials": ["关闭", "關閉", "閉じる", "Close"],
     },
     "maxHashDistance": 60, "minHashMargin": 6,
     "minOcrScore": 0.85, "frameInterval": 0.4,
@@ -71,6 +72,7 @@ def load_profile(path=None):
 
 def validate_profile(value):
     value = copy.deepcopy(value)
+    value["menu"].setdefault("closeMaterials", copy.deepcopy(DEFAULT["menu"]["closeMaterials"]))
     if value.get("version") == 1:
         # New regions were never reviewed in old profiles. Preserve custom coordinates, but require review.
         value["version"] = 2

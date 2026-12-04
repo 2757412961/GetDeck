@@ -518,8 +518,11 @@ class ConsoleWindow(QMainWindow):
     def start_session(self, execute):
         target = self.windows.currentData()
         if not target or self._threads: return
-        if execute and (not self.model.profile.get("calibrated") or not self.reviewed.isChecked() or unverified_targets(self.model.profile)):
-            self.notice.setText("执行前请补齐点击目标并保存已核对的校准配置。"); return
+        if execute:
+            issue = calibration_issue(self.model.profile)
+            if issue or not self.reviewed.isChecked():
+                self.notice.setText(issue or "请核对并保存当前校准配置")
+                return
         self.mode.setCurrentIndex(0); self.view.set_mode("browse")
         self._failed_session = False
         self.completed_steps.clear()

@@ -243,7 +243,7 @@ class Vision:
                     and t <= (token["box"][1] + token["box"][3]) / 2 <= b]
         def lp(key):
             numbers = [int(normalize(t["text"]).removeprefix("lp")) for t in regional(key)
-                       if re.fullmatch(r"(?:lp)?\d{3,6}", normalize(t["text"]))]
+                       if re.fullmatch(r"(?:lp)?\d{1,6}", normalize(t["text"]))]
             return numbers[0] if len(numbers) == 1 else None
         phase_text = " ".join(t["text"] for t in regional("phase"))
         phase = None
@@ -260,7 +260,10 @@ class Vision:
         red = int(np.count_nonzero(cv2.inRange(hsv, (0, 100, 80), (12, 255, 255)))) + int(np.count_nonzero(cv2.inRange(hsv, (165, 100, 80), (179, 255, 255))))
         color = ("blue" if blue > red else "red") if max(blue, red) > 100 and max(blue, red) > 1.5 * min(blue, red) else None
         all_text = " ".join(t["text"] for t in tokens)
-        winner = "self" if re.search(r"VICTORY|胜利|勝利", all_text, re.I) else "opponent" if re.search(r"DEFEAT|败北|敗北", all_text, re.I) else None
+        labels = {normalize(t["text"]) for t in tokens}
+        win = bool(labels & {"victory", "胜利", "勝利"})
+        loss = bool(labels & {"defeat", "败北", "敗北"})
+        winner = ("self" if win else "opponent") if win != loss else None
         return {"selfLp": lp("selfLp"), "opponentLp": lp("opponentLp"), "phase": phase,
                 "turnNumber": int(turn[1]) if turn else None,
                 "turnPlayer": None if color is None else "self" if color == self.profile["selfPhaseColor"] else "opponent",

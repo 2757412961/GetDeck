@@ -15,6 +15,12 @@ def calibration_issue(profile):
         return "待定位：" + "、".join(REGIONS.get(key, key) for key in pending)
     if not profile.get("calibrated"):
         return "请核对点击位置并保存校准"
+    slots = profile.get("slots", {})
+    for key in ("selfMonster", "selfSpell"):
+        row = slots.get(key, [])
+        if (len(row) != 5 or len({tuple(cell.get("center", ())) for cell in row}) != 5
+                or any(cell.get("source") not in ("edges", "grid-fit", "manual") for cell in row)):
+            return "请定位并核对己方怪兽区及魔陷区的逐格位置"
     return ""
 
 

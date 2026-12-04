@@ -25,6 +25,8 @@ def ready_profile():
     profile = load_profile()
     profile["referenceSize"] = [1000, 600]
     profile["layout"] = {"items": {k: {"source": "manual"} for k in ("extraDeck", "phaseButton", "selfMonster", "selfSpell")}}
+    from automation.tests.test_automation import placement_rows
+    profile["slots"] = placement_rows(profile)
     profile["calibrated"] = True
     return profile
 

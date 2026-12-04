@@ -4,15 +4,14 @@ import math
 
 from .routes import DEFAULT_ROUTE, DEFAULT_ID
 from .config import ROOT
-from .vision import normalize, overlap
+from .duel_rules import CHAIN_LABEL
+from .vision import overlap
 from .board import PublicBoard, unsupported_board
 
 IDS = {"sage": 15964, "utopia": 9575, "ray": 9914, "dragonar": 16471,
        "numeron": 12544, "manipulator": 11076, "rankup": 16473, "wok": 5978}
 RANKS = {9575: 4, 9914: 4, 10977: 4, 16472: 4, 16471: 12, 12544: 1, 11076: 2}
 ATKS = {9575: 2500, 9914: 2500, 10977: 2500, 16472: 2000, 16471: 3000, 12544: 0, 11076: 0}
-EFFECT_SOURCE = {"search": ("utopia", "ascendedSearch"), "attach": ("rankup", "attachUtopiforce"),
-                 "settleManipulator": ("rankup", "attachUtopiforce"), "burn": ("manipulator", "manipulatorBurn")}
 
 
 class Tracker:
@@ -48,6 +47,9 @@ class Tracker:
 
     def record_action(self, action, state, evidence=None):
         self.pending = {"action": copy.deepcopy(action), "before": copy.deepcopy(state), "evidence": evidence or {}}
+        if action["kind"] == "normalSummon":
+            # A dispatched normal summon can expend the allowance even if negated.
+            self.normal_available = False
 
     def observe(self, result):
         hud = result["hud"]
@@ -56,7 +58,9 @@ class Tracker:
             public_field = self.public_board.observe(result)
         if hud.get("winner") and self.last_state is not None:
             self.revision += 1
-            return {**copy.deepcopy(self.last_state), "revision": self.revision, "winner": hud["winner"], "legalActions": [], "publicField": public_field}, None
+            state = {**copy.deepcopy(self.last_state), "revision": self.revision, "winner": hud["winner"],
+                     "legalActions": [], "publicField": public_field, "terminalOpponentLp": hud.get("opponentLp")}
+            return state, None
         if any(hud.get(k) is None for k in ("selfLp", "opponentLp", "turnNumber", "turnPlayer", "phase")):
             return None, "HUD 未完整识别：生命值、回合或阶段未知"
         if not self.strict_start:
@@ -66,6 +70,13 @@ class Tracker:
                                "normalSummonAvailable": None, "cards": [], "publicField": public_field,
                                "legalActions": [], "responseWindow": False, "lastEvent": None}
             return self.last_state, None
+        if self.last_state:
+            prior_turn = self.last_state["turnNumber"]
+            same_player = hud["turnPlayer"] == self.last_state["turnPlayer"]
+            if (hud["turnNumber"] == prior_turn and not same_player
+                    or hud["turnNumber"] == prior_turn + 1 and same_player
+                    or not prior_turn <= hud["turnNumber"] <= prior_turn + 1):
+                return None, "回合编号或回合玩家与已跟踪局面不一致"
         mapping, used = {}, set()
         for detection in result["cards"]:
             zone = {"hand": "hand", "selfMonster": "monster", "selfSpell": "spell"}.get(detection["region"])
@@ -81,20 +92,28 @@ class Tracker:
                 return (c["zone"] != zone, old is None, distance)
             selected = min(options, key=score)
             instance = selected["instanceId"]
-            mapping[instance] = {"zone": zone, "box": detection["box"]}
+            mapping[instance] = {"zone": zone, "box": detection["box"], "faceUp": detection.get("faceUp"),
+                                 "negated": detection.get("negated")}
             used.add(instance)
         # Unknown cards in relevant areas cannot silently disappear from the game state.
         unknown = [d for d in result["cards"] if d["region"] in ("hand", "selfMonster") and d["cardId"] is None]
         if unknown:
             return None, f"己方有 {len(unknown)} 张卡片身份不确定"
+        board_issue = unsupported_board(public_field)
+        if self.last_state is None and any(public_field["self"][key] for key in ("monster", "spell", "field")):
+            board_issue = "起手场面存在卡片，超出空场路线"
+        current = result["stable"] and hud.get("chainPending") is False and not any(
+            CHAIN_LABEL.search(t["text"]) for t in result.get("texts", []))
         for instance, visible in mapping.items():
             c = self.card(instance)
             c["zone"] = visible["zone"]
             self.positions[instance] = visible["box"]
             if visible["zone"] == "monster":
-                c.update(faceUp=True, negated=False)
+                # A recognized artwork supports face-up visibility, but says nothing about negation.
+                c.update(faceUp=visible["faceUp"] is not False, negated=visible["negated"])
         if self.pending:
-            self._reconcile(result, mapping)
+            if current and not board_issue:
+                self._reconcile(result, mapping)
         elif self.last_state is None:
             # Only initialize on the complete empty-field starter, not in the middle of a duel.
             if hud["turnNumber"] != 1 or hud["turnPlayer"] != "self" or any(c["zone"] in ("monster", "spell") for c in self.cards):
@@ -104,8 +123,8 @@ class Tracker:
         self.revision += 1
         state = {"revision": self.revision, "deckId": DEFAULT_ID, **hud,
                  "stable": result["stable"], "promptPending": False,
-                 "interrupted": unsupported_board(public_field) is not None,
-                 "boardStopReason": unsupported_board(public_field), "publicField": public_field,
+                 "interrupted": board_issue is not None,
+                 "boardStopReason": board_issue, "publicField": public_field,
                  "normalSummonAvailable": self.normal_available, "cards": copy.deepcopy(self.cards),
                  "legalActions": [], "responseWindow": False, "lastEvent": self.last_event}
         self.last_state = state
@@ -123,7 +142,6 @@ class Tracker:
         ok = False
         if kind in ("specialSummon", "normalSummon"):
             ok = shown(source) and not any(d["region"] == "hand" and d["cardId"] == self.card(source)["cardId"] for d in result["cards"])
-            if ok and kind == "normalSummon": self.normal_available = False
         elif kind == "xyzSummon":
             targets = a["materialInstanceIds"]
             ok = shown(source) and all(t not in visible for t in targets)
@@ -169,17 +187,19 @@ class Tracker:
                 self.card(source).update(zone="spell", faceUp=False, setTurn=before["turnNumber"])
                 self.positions[source] = box
         elif kind == "endTurn":
-            ok = result["hud"]["phase"] == "end" or result["hud"]["turnNumber"] == before["turnNumber"] + 1
+            ok = (result["hud"]["turnPlayer"] != before["turnPlayer"]
+                  and result["hud"]["turnNumber"] == before["turnNumber"] + 1)
         elif kind == "declineEffect":
             ok = evidence.get("declined") is True
         elif kind == "activateSpell" and "tributeInstanceId" in a:
             tribute = a["tributeInstanceId"]
             gain = result["hud"]["selfLp"] - before["selfLp"]
-            ok = tribute not in visible and gain == old(tribute)["atk"] and evidence.get("resolvedAtChain1") is True
+            ok = tribute not in visible and gain == old(tribute)["atk"] and evidence.get("namedTrigger") == "manipulatorBurn"
             if ok:
                 self.card(tribute)["zone"] = self.card(source)["zone"] = "grave"
                 self.last_event = {"type": "lpGain", "player": "self", "sourceInstanceId": source,
-                                   "amount": gain, "chainLink": 1, "canTrigger": True}
+                                   "amount": gain, "chainLink": None, "canTrigger": True,
+                                   "timingEvidence": "named-trigger"}
         if ok:
-            self.inference_log.append({"action": a["id"], "hiddenState": "materials and normal-summon usage inferred from confirmed route transition"})
+            self.inference_log.append({"action": a["id"], "event": "route-result-confirmed"})
             self.pending = None

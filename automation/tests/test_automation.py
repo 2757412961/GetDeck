@@ -32,6 +32,21 @@ def starter_action(state):
     return {"id": "test-summon", "kind": "specialSummon", "cardInstanceId": sage["instanceId"]}
 
 
+def placement_rows(profile):
+    """Build explicit slot geometry for tests that substitute the actual game window."""
+    rows = {}
+    for key in ("selfMonster", "selfSpell"):
+        left, top, right, bottom = profile["regions"][key]
+        width = (right - left) / 5
+        row = []
+        for index in range(5):
+            x1, x2 = left + index * width, left + (index + 1) * width
+            row.append({"center": [(x1 + x2) / 2, (top + bottom) / 2], "source": "manual", "index": index + 1,
+                        "polygon": [[x1, top], [x2, top], [x2, bottom], [x1, bottom]]})
+        rows[key] = row
+    return rows
+
+
 class GeometryTests(unittest.TestCase):
     def test_profiles_are_independent_and_roi_names_do_not_collide(self):
         a, b = load_profile(), load_profile()
@@ -113,6 +128,21 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(tracker.card(action["cardInstanceId"])["zone"], "monster")
         self.assertGreater(state3["revision"], state2["revision"])
 
+    def test_unstable_or_resolving_frame_does_not_commit_summon_metadata(self):
+        tracker = Tracker()
+        state, _ = tracker.observe(self.starter())
+        action = starter_action(state)
+        tracker.record_action(action, state)
+        field = self.starter()
+        field["cards"][0] = detection(15964, "selfMonster", 450)
+        field["hud"]["chainPending"] = True
+        tracker.observe(field)
+        self.assertIsNotNone(tracker.pending)
+        field["hud"]["chainPending"] = False
+        observed, _ = tracker.observe(field)
+        self.assertIsNone(tracker.pending)
+        self.assertIsNone(next(c for c in observed["cards"] if c["instanceId"] == action["cardInstanceId"])["negated"])
+
     def test_missing_tracked_card_and_opponent_interference_are_not_ignored(self):
         tracker = Tracker(); tracker.observe(self.starter())
         image = self.starter(); image["cards"].pop()
@@ -158,12 +188,63 @@ class InputGuardsTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): executor.execute({"id": "unknown"})
         window.click.assert_not_called()
 
+    def test_same_action_id_cannot_reuse_menu_for_different_parameters(self):
+        window = Mock()
+        window.guard.return_value = (0, 0, 1920, 1080)
+        window.capture.return_value = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        vision = Mock()
+        vision.texts.return_value = [{"text": "回合结束", "box": [10, 10, 50, 25], "score": 1}]
+        tracker = Tracker()
+        state, _ = tracker.observe(observation([]))
+        vision.hud.return_value = state
+        executor = Executor(window, vision, tracker, load_profile())
+        action = {"id": "a", "kind": "endTurn"}
+        with patch("automation.executor.time.sleep"):
+            executor.probe(action, state)
+        window.click.reset_mock()
+        with self.assertRaises(RuntimeError):
+            executor.execute({**action, "kind": "normalSummon"})
+        window.click.assert_not_called()
+
+    def test_phase_change_after_menu_verification_blocks_action_click(self):
+        window = Mock()
+        window.guard.return_value = (0, 0, 1920, 1080)
+        window.capture.return_value = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        vision = Mock()
+        vision.texts.return_value = [{"text": "回合结束", "box": [10, 10, 50, 25], "score": 1}]
+        tracker = Tracker()
+        state, _ = tracker.observe(observation([]))
+        vision.hud.return_value = state
+        executor = Executor(window, vision, tracker, load_profile())
+        action = {"id": "end", "kind": "endTurn"}
+        with patch("automation.executor.time.sleep"):
+            self.assertTrue(executor.probe(action, state))
+        window.click.reset_mock()
+        vision.hud.return_value = {**state, "phase": "end"}
+        with self.assertRaisesRegex(RuntimeError, "阶段"):
+            executor.execute(action)
+        window.click.assert_not_called()
+
+    def test_wrong_selection_prompt_cannot_click_matching_card(self):
+        window = Mock()
+        window.capture.return_value = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        vision = Mock()
+        vision.texts.return_value = [{"text": "请选择效果的对象", "box": [480, 460, 700, 490], "score": 1}]
+        vision.card_in_dialog.return_value = [540, 520, 600, 610]
+        executor = Executor(window, vision, Tracker(), load_profile())
+        with patch("automation.executor.time.monotonic", side_effect=[0, 0, 2]), patch("automation.executor.time.sleep"):
+            self.assertIsNone(executor.select_card(12544, "material", timeout=1, optional=True))
+        vision.card_in_dialog.assert_not_called()
+        window.click.assert_not_called()
+
     def test_source_identity_is_rechecked_before_opening_its_menu(self):
         tracker = Tracker()
         state, _ = tracker.observe(observation([detection(15964), detection(9979, x=200), detection(5978, x=300)]))
         window = Mock(); window.guard.return_value = (0, 0, 1920, 1080)
         window.capture.return_value = np.zeros((1080, 1920, 3), dtype=np.uint8)
         vision = Mock(); vision.recognizer.identify.return_value = {"cardId": 9979}
+        vision.hud.return_value = state
+        vision.texts.return_value = []
         executor = Executor(window, vision, tracker, load_profile())
         with self.assertRaisesRegex(RuntimeError, "identity changed"):
             executor.probe(starter_action(state), state)
@@ -203,27 +284,41 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(response["decision"]["status"], "confirmed")
             self.assertEqual(response["step"], "normal")
 
-    def test_runtime_loop_dispatches_once_and_confirms_from_new_visual_observation(self):
+    def run_visual_frames(self, frames):
         from automation.runtime import run
         profile = load_profile(); profile["calibrated"] = True
         profile["cardKnowledge"] = {"enabled": False}
         profile["layout"] = {"items": {k: {"source": "manual"} for k in ("extraDeck", "phaseButton", "selfMonster", "selfSpell")}}
-        first = observation([detection(15964), detection(9979, x=200), detection(5978, x=300)])
-        second = copy.deepcopy(first); second["cards"][0] = detection(15964, "selfMonster", 450)
+        profile["slots"] = placement_rows(profile)
         window = Mock(); window.title = "test emulator"
         window.geometry.return_value = (0, 0, 1920, 1080); window.guard.return_value = (0, 0, 1920, 1080)
         window.capture.return_value = np.zeros((1080, 1920, 3), dtype=np.uint8)
-        vision = Mock(); vision.analyze.side_effect = [first, second]
-        executor = Mock(); executor.execute.return_value = {}; executor.trace = []
+        vision = Mock(); vision.analyze.side_effect = frames
+        executor = Mock(); executor.probe.return_value = True; executor.execute.return_value = {}; executor.trace = []
         with tempfile.TemporaryDirectory() as directory, \
             patch("automation.runtime.GameWindow", return_value=window), \
             patch("automation.runtime.Vision", return_value=vision), \
             patch("automation.runtime.Executor", return_value=executor), \
             patch("automation.runtime.write_report"), patch("automation.runtime.time.sleep"), patch("builtins.print"):
-            run(profile, "emulator", directory, execute=True, max_frames=2)
+            run(profile, "emulator", directory, execute=True, max_frames=len(frames))
             entries = [json.loads(line) for line in (Path(directory) / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        return executor, entries
+
+    def test_runtime_loop_dispatches_once_and_confirms_from_new_visual_observation(self):
+        first = observation([detection(15964), detection(9979, x=200), detection(5978, x=300)])
+        second = copy.deepcopy(first); second["cards"][0] = detection(15964, "selfMonster", 450)
+        executor, entries = self.run_visual_frames([first, second])
         self.assertEqual(executor.execute.call_count, 1)
         self.assertEqual([e["decision"]["status"] for e in entries if "decision" in e], ["action", "confirmed"])
+
+    def test_unknown_yes_no_prompt_blocks_probe_before_any_input(self):
+        first = observation([detection(15964), detection(9979, x=200), detection(5978, x=300)])
+        first["texts"] = [{"text": "是", "box": [500, 500, 520, 520], "score": 1},
+                          {"text": "否", "box": [550, 500, 570, 520], "score": 1}]
+        executor, entries = self.run_visual_frames([first])
+        executor.probe.assert_not_called()
+        executor.execute.assert_not_called()
+        self.assertTrue(any(e.get("ruleCheck", {}).get("status") == "unsupported" for e in entries))
 
 
 if __name__ == "__main__":

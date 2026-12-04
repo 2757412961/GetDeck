@@ -68,6 +68,46 @@ test('unknown prompts and no quick-effect response window never dispatch an acti
     assert.equal(strategy.next(frame).status, 'wait');
 });
 
+test('named Dragonar prompt can prepare the correct summon on either turn', () => {
+    for (const id of ['summon-numeron', 'summon-manipulator']) {
+        const { strategy, frame } = atAction(id);
+        frame.promptPending = true;
+        frame.prompt = { effect: 'dragonarSummon', sourceInstanceId: 'dragonar' };
+        assert.equal(strategy.next(frame, { prepareOnly: true }).status, 'probe');
+        assert.equal(strategy.next(frame).status, 'action');
+    }
+});
+
+test('entering End does not confirm that the opponent turn has started', () => {
+    const { strategy, frame } = atAction('end-turn');
+    assert.equal(strategy.next(frame).status, 'action');
+    assert.equal(strategy.next({ ...frame, revision: frame.revision + 1, phase: 'end' }).status, 'wait');
+    assert.equal(strategy.step, 'end');
+    assert.equal(strategy.next({ ...frame, revision: frame.revision + 2, turnNumber: 2, turnPlayer: 'opponent', phase: 'draw' }).status,
+        'confirmed');
+});
+
+test('a named Wok response does not get stuck at an absent optional attachment', () => {
+    const { strategy, frame } = atAction('activate-wok', { attachPrompt: false });
+    assert.equal(strategy.step, 'settleManipulator');
+    frame.promptPending = true;
+    frame.prompt = { effect: 'wokActivate', sourceInstanceId: 'wok' };
+    assert.equal(strategy.next(frame, { prepareOnly: true }).status, 'probe');
+    assert.equal(strategy.next(frame).status, 'action');
+});
+
+test('unrelated victory cannot complete a route and a terminal burn requires a readable zero LP', () => {
+    const first = demoObservations()[0];
+    assert.equal(new UtopiaFtkStrategy().next({ ...first, winner: 'self' }).status, 'paused');
+    for (const terminalOpponentLp of [0, null]) {
+        const { strategy, frame } = atAction('burn');
+        assert.equal(strategy.next(frame).status, 'action');
+        const terminal = { ...frame, revision: frame.revision + 1, winner: 'self', terminalOpponentLp };
+        assert.equal(strategy.next(terminal).status, terminalOpponentLp === 0 ? 'confirmed' : 'paused');
+        if (terminalOpponentLp === 0) assert.equal(strategy.next({ ...terminal, revision: terminal.revision + 1 }).status, 'complete');
+    }
+});
+
 test('repeated frames, unstable animation and unresolved chains do not advance or duplicate actions', () => {
     const strategy = new UtopiaFtkStrategy();
     const [before, after] = demoObservations();

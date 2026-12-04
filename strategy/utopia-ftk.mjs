@@ -12,7 +12,10 @@ const STEPS = catalog.routes['utopia-ftk'].steps;
 const card = (s, id) => s.cards.find(c => c.instanceId === id);
 const inZone = (s, id, zone) => card(s, id)?.zone === zone && card(s, id)?.owner === 'self';
 const monster = (s, id) => inZone(s, id, 'monster') && card(s, id).faceUp === true
-    && card(s, id).negated === false;
+    && card(s, id).negated !== true;
+const witnessedTrigger = s => s.lastEvent?.canTrigger === true && (s.lastEvent.chainLink === 1
+    || (s.lastEvent.chainLink === null && s.lastEvent.timingEvidence === 'named-trigger'
+        && s.promptPending === true && s.prompt?.effect === 'manipulatorBurn'));
 const materials = (s, id) => card(s, id)?.materials ?? [];
 const contains = (values, expected) => expected.every(v => values.includes(v));
 const same = (a, b) => Array.isArray(a) && a.length === b.length && contains(a, b);
@@ -56,7 +59,16 @@ export class UtopiaFtkStrategy {
         if (state.deckId !== 'utopia-ftk') return this.engine.pause('卡组与霍普 FTK 策略不匹配');
         if (state.interrupted) return this.engine.pause('观察到干扰或效果失败，停止当前路线');
         if (state.winner === 'opponent') return this.engine.pause('对局已失败');
-        if (state.winner === 'self') return { status: 'complete', reason: '已观察到己方胜利' };
+        if (state.winner === 'self') {
+            if (this.index === STEPS.length) return { status: 'complete', reason: '路线已确认，且观察到己方胜利' };
+            if (this.step === 'burn' && this.engine.pending && state.terminalOpponentLp === 0) {
+                const terminal = { ...state, stable: true, chainPending: false, opponentLp: 0 };
+                const decision = this.engine.next(terminal);
+                if (decision.status === 'confirmed') { this.index++; this.pendingSince = null; }
+                return decision;
+            }
+            return this.engine.pause('观察到胜利，但未确认完整路线');
+        }
         if (!state.stable || state.chainPending) return { status: 'wait', step: this.step, reason: '等待画面和连锁稳定' };
 
         if (!this.bindings) {
@@ -72,7 +84,8 @@ export class UtopiaFtkStrategy {
         if (this.index === STEPS.length) return { status: 'wait', step: 'victory', reason: '等待胜利界面确认' };
         // Search is unnecessary if the configured copy was drawn. Do not skip an in-flight effect.
         if (this.step === 'search' && !this.engine.pending && !state.promptPending && inZone(state, this.bindings.rankup, 'hand')) this.index++;
-        if (this.step === 'settleManipulator' && !this.engine.pending && !state.promptPending) this.index++;
+        if (this.step === 'settleManipulator' && !this.engine.pending && (!state.promptPending
+            || (state.prompt?.effect === 'wokActivate' && state.prompt.sourceInstanceId === this.bindings.wok))) this.index++;
         if (prepareOnly) {
             const offer = this.proposal(state);
             const action = offer && !this.engine.pending && this.select({ ...state, legalActions: [offer] }, this.step);
@@ -136,7 +149,9 @@ export class UtopiaFtkStrategy {
         if (!s.promptPending) return !opponentStep || s.responseWindow === true;
         // Only accept the exact expected optional-effect prompt, never arbitrary target menus.
         const effects = { search: ['ascendedSearch', 'utopia'], attach: ['attachUtopiforce', 'rankup'],
-            settleManipulator: ['attachUtopiforce', 'rankup'], burn: ['manipulatorBurn', 'manipulator'] };
+            settleManipulator: ['attachUtopiforce', 'rankup'], burn: ['manipulatorBurn', 'manipulator'],
+            numeron: ['dragonarSummon', 'dragonar'], manipulator: ['dragonarSummon', 'dragonar'],
+            wok: ['wokActivate', 'wok'] };
         const expected = effects[this.step];
         return Boolean(expected && s.prompt?.effect === expected[0]
             && s.prompt?.sourceInstanceId === this.bindings[expected[1]]);
@@ -219,7 +234,7 @@ export class UtopiaFtkStrategy {
                 case 'burn': return effect(a, 'manipulator', 'manipulatorBurn') && monster(s, b.manipulator)
                     && s.lastEvent?.type === 'lpGain' && s.lastEvent.player === 'self'
                     && s.lastEvent.sourceInstanceId === b.wok && s.lastEvent.amount >= s.opponentLp
-                    && s.lastEvent.chainLink === 1 && s.lastEvent.canTrigger === true;
+                    && witnessedTrigger(s);
                 default: return false;
             }
         }) ?? null;
@@ -257,13 +272,12 @@ export class UtopiaFtkStrategy {
                     && moved('rankup', 'grave') && !materials(after, b.numeron).includes(b.rankup);
             }
             case 'set': return moved('wok', 'spell') && card(after, b.wok).faceUp === false && card(after, b.wok).setTurn === this.startTurn;
-            case 'end': return (after.turnPlayer === 'opponent' && after.turnNumber === this.startTurn + 1)
-                || (after.turnPlayer === 'self' && after.phase === 'end');
+            case 'end': return after.turnPlayer === 'opponent' && after.turnNumber === this.startTurn + 1;
             case 'wok': return moved('numeron', 'grave') && moved('wok', 'grave') && monster(after, b.manipulator)
                 && after.selfLp - before.selfLp === card(before, b.numeron).atk
                 && after.lastEvent?.type === 'lpGain' && after.lastEvent.sourceInstanceId === b.wok
                 && after.lastEvent.amount === card(before, b.numeron).atk
-                && after.lastEvent.player === 'self' && after.lastEvent.chainLink === 1 && after.lastEvent.canTrigger === true;
+                && after.lastEvent.player === 'self' && witnessedTrigger(after);
             case 'burn': return monster(after, b.manipulator)
                 && after.opponentLp === Math.max(0, before.opponentLp - before.lastEvent.amount);
             default: return false;

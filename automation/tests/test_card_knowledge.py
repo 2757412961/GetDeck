@@ -49,7 +49,7 @@ class CardKnowledgeTests(unittest.TestCase):
         from unittest.mock import Mock, patch
         from automation.config import load_profile
         from automation.runtime import run
-        from automation.tests.test_automation import observation, detection
+        from automation.tests.test_automation import observation, detection, placement_rows
         knowledge = self.knowledge(FakeBridge())
         knowledge.update({"cards": [{"cardId": 4007}]})
         self.wait_for(lambda: "4007" in knowledge.snapshot())
@@ -58,6 +58,7 @@ class CardKnowledgeTests(unittest.TestCase):
             profile["calibrated"] = True
             profile["layout"] = {"items": {key: {"source": "manual"} for key in
                                            ("extraDeck", "phaseButton", "selfMonster", "selfSpell")}}
+            profile["slots"] = placement_rows(profile)
             frame = observation([detection(4007)])
             window = Mock(); window.title = "test"
             window.geometry.return_value = (0, 0, 1920, 1080)

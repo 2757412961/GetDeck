@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .bridge import NodeBridge
 from .card_knowledge import CardKnowledge
+from .duel_rules import EFFECT_PROMPTS, check, check_action, observe_window
 from .executor import Executor
 from .tracker import Tracker
 from .vision import Vision, write_report
@@ -52,7 +53,7 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
         vision.close()
         raise
     step, bindings, awaiting = None, None, False
-    count, unreadable_since = 0, None
+    count, unreadable_since, rule_wait_since = 0, None, None
     published_knowledge = {}
     try:
         with (output / "events.jsonl").open("a", encoding="utf-8") as log:
@@ -69,13 +70,13 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                 if control:
                     control.check()
                     if control.wait_if_paused(emit):
-                        unreadable_since = None
+                        unreadable_since = rule_wait_since = None
                         continue
                     if window.stop_requested():
                         control.stop("F8 停止")
                         control.check()
                     if not window.is_foreground():
-                        unreadable_since = None
+                        unreadable_since = rule_wait_since = None
                         if execute and awaiting:
                             raise InterruptedError("等待动作确认时窗口失焦，已停止执行")
                         if not waiting_focus:
@@ -118,25 +119,60 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                     if not execute:
                         emit({"frame": count, "status": "observed", "state": state})
                     else:
-                        executor.geometry = window.guard()
-                        executor.deadline = time.monotonic() + profile["maxActionSeconds"]
-                        executor.optional_prompt(state, step, bindings)
-                        # A generic yes/no popup is not sufficient to identify the source effect.
-                        if not awaiting and state["stable"] and not state["chainPending"] and not state["interrupted"] and not state.get("winner"):
-                            from .vision import find_text
-                            if not state["promptPending"]:
-                                state["responseWindow"] = find_text(result.get("texts", []), profile["menu"]["yes"]) is not None
+                        evidence_window = observe_window(state, result.get("texts", []), profile, image.shape, tracker.names, bindings)
+                        state["duelWindow"] = evidence_window
+                        window_kind = evidence_window["kind"]
+                        named_effect = window_kind == "named-effect"
+                        state["promptPending"] = window_kind in ("unknown-prompt", "named-effect")
+                        state["responseWindow"] = named_effect
+                        if named_effect:
+                            state["prompt"] = {"sourceInstanceId": evidence_window["sourceInstanceId"],
+                                               "effect": evidence_window["effect"]}
+                        if window_kind == "chain-or-unknown" and state.get("chainPending") is False:
+                            state["chainPending"] = True
+
+                        rule_check, verified = None, None
+                        running = not state.get("interrupted") and not state.get("winner")
+                        if running and window_kind == "unknown-prompt":
+                            rule_check = check("unsupported", "当前提示用途或来源未确认，等待人工处理")
+                        elif running and awaiting and tracker.pending is not None:
+                            rule_check = check("wait", "等待当前动作的可见结果")
+                        elif running and not awaiting and state["stable"] and state.get("chainPending") is False:
                             plan = worker.request({"command": "prepare", "state": state})
-                            if plan["decision"]["status"] == "probe":
-                                offer = plan["decision"]["action"]
-                                if control and not control.begin_action():
-                                    continue
-                                executor.probe(offer, state)
-                                state["legalActions"] = [offer]
-                        response = worker.request({"state": state})
-                        decision, step, bindings = response["decision"], response["step"], response["bindings"]
+                            proposal = plan["decision"]
+                            if proposal["status"] == "probe":
+                                offer = proposal["action"]
+                                rule_check = check_action(state, offer)
+                                if rule_check["status"] == "probe":
+                                    if control and not control.begin_action():
+                                        continue
+                                    if executor.probe(offer, state) is not True:
+                                        raise RuntimeError("菜单探测未确认当前动作")
+                                    verified = offer
+                                    state["legalActions"] = [offer]
+                                    rule_check = None
+                            elif proposal["status"] == "wait" and (named_effect or plan["step"] in EFFECT_PROMPTS
+                                                                   or state["turnPlayer"] == "opponent"):
+                                rule_check = check("wait", "等待当前路线允许的阶段或具名效果提示")
+                        if rule_check:
+                            emit({"frame": count, "ruleCheck": rule_check})
+                            if rule_check["status"] == "rejected":
+                                raise RuntimeError(rule_check["reason"])
+                            decision = {"status": "wait", "reason": rule_check["reason"]}
+                        else:
+                            response = worker.request({"state": state})
+                            decision, step, bindings = response["decision"], response["step"], response["bindings"]
                         emit({"frame": count, "decision": decision, "step": step})
+                        if decision["status"] == "wait":
+                            if rule_wait_since is None:
+                                rule_wait_since = time.monotonic()
+                            if time.monotonic() - rule_wait_since >= profile["maxActionSeconds"]:
+                                raise RuntimeError(f"等待规则证据或动作结果超时：{decision.get('reason', '')}")
+                        else:
+                            rule_wait_since = None
                         if decision["status"] == "action":
+                            if verified is None or decision["action"] != verified:
+                                raise RuntimeError("策略动作与本轮菜单核验不一致")
                             evidence = executor.execute(decision["action"])
                             tracker.record_action(decision["action"], state, evidence)
                             awaiting = True
