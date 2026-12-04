@@ -2,6 +2,7 @@ from pathlib import Path
 import shutil
 import rapidocr
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
+from automation.mcp_resources import collect_mcp_resources
 
 root = Path(SPECPATH).parent
 node = shutil.which("node")
@@ -17,6 +18,8 @@ datas = [(str(root / "public/best.onnx"), "public"),
          (str(root / "core-wasm/pkg"), "core-wasm/pkg")]
 datas += [(str(p), str(p.parent.relative_to(root))) for p in (root / "strategy").rglob("*")
           if p.suffix in (".mjs", ".json") and "tests" not in p.parts]
+
+datas += collect_mcp_resources(root)
 datas += collect_data_files("rapidocr") + copy_metadata("rapidocr")
 node_license = Path(node).parent / "LICENSE"
 if node_license.is_file(): datas.append((str(node_license), "runtime"))

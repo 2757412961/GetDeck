@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 
 from .bridge import NodeBridge
+from .card_knowledge import CardKnowledge
 from .executor import Executor
 from .tracker import Tracker
 from .vision import Vision, write_report
@@ -39,6 +40,7 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
     tracker = Tracker(strict_start=execute)
     vision = Vision(profile)
     executor = Executor(window, vision, tracker, profile) if execute else None
+    knowledge = CardKnowledge(enabled=profile.get("cardKnowledge", {}).get("enabled", True))
     try:
         worker = NodeBridge("strategy/service.mjs") if execute else None
         if control:
@@ -46,10 +48,12 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
             if worker:
                 worker.check_cancel = control.check
     except BaseException:
+        knowledge.close()
         vision.close()
         raise
     step, bindings, awaiting = None, None, False
     count, unreadable_since = 0, None
+    published_knowledge = {}
     try:
         with (output / "events.jsonl").open("a", encoding="utf-8") as log:
             def emit(event):
@@ -85,6 +89,13 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                 window.guard()
                 image = window.capture()
                 result = vision.analyze(image)
+                knowledge.update(result)
+                result["cardKnowledge"] = knowledge.snapshot()
+                for event in knowledge.drain_events():
+                    emit(event)
+                if result["cardKnowledge"] != published_knowledge:
+                    published_knowledge = result["cardKnowledge"]
+                    emit({"event": "card-knowledge", "status": "snapshot", "cards": published_knowledge})
                 analyzed_image = image
                 if on_frame:
                     on_frame(image.copy(), result)
@@ -94,6 +105,8 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                         continue
                 count += 1
                 state, error = tracker.observe(result)
+                if state is not None:
+                    state["cardKnowledge"] = result["cardKnowledge"]
                 if error:
                     emit({"frame": count, "status": "wait", "reason": error})
                     if execute:
@@ -161,4 +174,12 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
             if worker is not None:
                 worker.close()
         finally:
-            vision.close()
+            try:
+                knowledge.close()
+                for event in knowledge.drain_events():
+                    if on_event:
+                        on_event(event)
+                    with (output / "events.jsonl").open("a", encoding="utf-8") as log:
+                        log.write(json.dumps(event, ensure_ascii=False) + "\n")
+            finally:
+                vision.close()

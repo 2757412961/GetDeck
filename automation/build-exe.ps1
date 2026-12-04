@@ -5,6 +5,8 @@ $pythonExe = Join-Path $repoRoot '.venv-automation\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $pythonExe)) { throw 'Create .venv-automation and install automation/requirements.txt first.' }
 Push-Location $repoRoot
 try {
+    & npm.cmd ci --prefix automation/mcp --ignore-scripts
+    if ($LASTEXITCODE -ne 0) { throw 'Pilot MCP dependency installation failed.' }
     if (-not $SkipInstall) {
         & $pythonExe -m pip install -r automation/requirements.txt 'pyinstaller>=6.11,<7'
         if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }

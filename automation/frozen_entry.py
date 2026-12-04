@@ -8,12 +8,13 @@ from pathlib import Path
 
 
 def self_test(output, image=None):
-    """Exercise the shipped GUI, inference models and both Node workers without input control."""
+    """Exercise shipped resources and MCP handshake without network or input control."""
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     import cv2
     import numpy as np
     from PySide6.QtWidgets import QApplication
     from automation.bridge import NodeBridge, node_executable
+    from automation.card_knowledge import McpBridge
     from automation.config import ROOT, load_profile
     from automation.desktop import ConsoleWindow, configure_application
     from automation.vision import Vision
@@ -33,12 +34,14 @@ def self_test(output, image=None):
         vision.close()
     with NodeBridge("strategy/service.mjs") as worker:
         strategy = worker.request({"command": "fail", "reason": "packaging self-test"})
+    with McpBridge() as worker:
+        mcp = worker.request({"command": "status"})
     window.model.set_source(frame)
     window.on_frame(frame, result); app.processEvents()
     window.grab().save(str(output / "window.png")); window.close()
     report = {"ok": True, "frozen": bool(getattr(sys, "frozen", False)),
               "resourceRoot": str(ROOT), "node": node_executable(),
-              "cards": len(result.get("cards", [])), "wasm": matches, "strategy": strategy}
+              "cards": len(result.get("cards", [])), "wasm": matches, "strategy": strategy, "mcp": mcp}
     (output / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 

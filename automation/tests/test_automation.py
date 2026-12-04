@@ -206,6 +206,7 @@ class BridgeTests(unittest.TestCase):
     def test_runtime_loop_dispatches_once_and_confirms_from_new_visual_observation(self):
         from automation.runtime import run
         profile = load_profile(); profile["calibrated"] = True
+        profile["cardKnowledge"] = {"enabled": False}
         profile["layout"] = {"items": {k: {"source": "manual"} for k in ("extraDeck", "phaseButton", "selfMonster", "selfSpell")}}
         first = observation([detection(15964), detection(9979, x=200), detection(5978, x=300)])
         second = copy.deepcopy(first); second["cards"][0] = detection(15964, "selfMonster", 450)

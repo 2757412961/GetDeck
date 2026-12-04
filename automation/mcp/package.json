@@ -1,0 +1,18 @@
+{
+  "name": "getdeck-pilot-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test worker.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ygocdb-mcp-server": "1.1.0"
+  },
+  "overrides": {
+    "ygocdb-mcp-server": {
+      "zod": "4.6.6"
+    }
+  }
+}

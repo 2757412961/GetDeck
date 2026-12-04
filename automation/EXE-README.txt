@@ -12,6 +12,11 @@ GetDeck 本地对局工作台（Windows x64 便携版）
 用户数据：%LOCALAPPDATA%\GetDeck
 启动日志：%LOCALAPPDATA%\GetDeck\application.log
 
+百鸽卡片资料：观察和执行时在后台查询已识别卡片的效果与基础数值。
+首次查询需联网，成功结果缓存 7 天；断网不阻塞原有路线。
+资料写入运行目录 latest.json 的 cardKnowledge 和 events.jsonl，不代替画面证据。
+缓存：%LOCALAPPDATA%\GetDeck\ygocdb-cache.json。
+
 离线自检（不连接或操作游戏）：
 GetDeck.exe --self-test C:\Temp\GetDeckCheck
 成功时生成 result.json 与 window.png；失败时生成 error.txt。

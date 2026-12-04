@@ -48,6 +48,7 @@ DEFAULT = {
     "maxHashDistance": 60, "minHashMargin": 6,
     "minOcrScore": 0.85, "frameInterval": 0.4,
     "stableDifference": 2.5, "maxActionSeconds": 45,
+    "cardKnowledge": {"enabled": True},
 }
 
 REGION_META = {

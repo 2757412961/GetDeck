@@ -17,12 +17,25 @@ Windows、Python 3.11、Node.js 20。在项目根目录执行：
 ```powershell
 python -m venv .venv-automation
 .\.venv-automation\Scripts\python.exe -m pip install -r automation/requirements.txt
+npm ci --prefix automation/mcp --ignore-scripts
 .\automation\run.ps1 --help
 ```
 
 ## 本地桌面控制台（推荐）
 
 控制台使用 Python + PySide6 Qt Widgets，不需要浏览器或 Web 服务。只安装 PySide6 Essentials，后台继续复用 Python 识别与执行模块、Node 策略工作进程和 Rust WASM。窗口选择、图片分析和实时运行都在后台线程完成，Qt 主线程只更新界面。
+
+### 百鸽 MCP 卡片资料
+
+“开始观察”和“开始自动打牌”默认在后台为已识别的可见卡片查询百鸽资料。客户端通过本地 STDIO 连接固定版本 `ygocdb-mcp-server`，不需要单独启动 HTTP 服务。首次使用前执行上面的 npm 安装命令；缺少依赖或网络不可用时记录错误，采集与原有路线仍可继续。
+
+识别 ID 是 Konami CID，查询时先从本地卡库取得卡名，通过 MCP `search_cards` 搜索，再精确匹配返回的 CID。未知卡、明确盖放卡不查询。返回的卡片密码、名称、效果和基础数值写入 `cardKnowledge`，按 CID 索引，提供给策略输入、`latest.json` 和 `card-knowledge` 运行事件。资料就绪后从后续帧开始可见；基础攻守不代表当前场上攻守，文字资料也不构成动作合法性的证据。当前固定路线不会因此新增战术决策。
+
+成功结果缓存 7 天，最多 512 张，源码运行保存在 `automation/local/ygocdb-cache.json`，EXE 保存在 `%LOCALAPPDATA%/GetDeck/ygocdb-cache.json`。同张卡的并发查询合并，失败至少等待 60 秒后重试；每次 MCP 调用最多等待 8 秒，查询不阻塞主循环，停止时关闭查询进程。可在校准 profile JSON 中加入 `"cardKnowledge": {"enabled": false}` 关闭。
+
+源码依赖与网页 npm 包相互独立，锁文件位于 `automation/mcp/package-lock.json`。构建脚本会安装并打包这组依赖及 Node 运行时；现有 EXE 需重新构建才能获得本功能。
+
+本项目的 Codex 对话另由 `.codex/config.toml` 配置百鸽 MCP；它独立于 Pilot 的后台客户端。
 
 ```powershell
 # 无需保留控制台窗口
@@ -158,6 +171,7 @@ F8、Ctrl+C、鼠标移到屏幕左上角均可停止。失焦、最小化、动
 ```powershell
 .\.venv-automation\Scripts\python.exe -m unittest discover -s automation/tests -v
 npm run test:strategy
+npm test --prefix automation/mcp
 ```
 
 测试包含真实 Rust WASM 工作进程、Python 状态到 Node 策略的交互、闭环调度、动作结果确认及失焦/超时等条件。鼠标与窗口控制测试使用替身，不会操作电脑；尚无模拟器实战端到端通过记录。
