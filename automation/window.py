@@ -1,6 +1,10 @@
 import ctypes
 import os
+import time
+from contextlib import contextmanager
 from ctypes import wintypes
+
+from .wgc import WgcCapture
 
 
 def api():
@@ -50,7 +54,7 @@ class GameWindow:
         self.profile = profile
         self.user = api()
 
-    def geometry(self):
+    def client_geometry(self):
         if not self.user.IsWindow(self.hwnd) or self.user.IsIconic(self.hwnd):
             raise RuntimeError("Target window is closed or minimized")
         rect, origin = wintypes.RECT(), wintypes.POINT(0, 0)
@@ -59,18 +63,37 @@ class GameWindow:
         w, h = rect.right, rect.bottom
         if w < 200 or h < 200:
             raise RuntimeError("Window client area is too small")
+        return origin.x, origin.y, w, h
+
+    def viewport_geometry(self, client):
+        x, y, w, h = client
         l, t, r, b = self.profile["viewport"]
-        return (origin.x + round(l * w), origin.y + round(t * h), round(r * w) - round(l * w), round(b * h) - round(t * h))
+        return (x + round(l * w), y + round(t * h), round(r * w) - round(l * w), round(b * h) - round(t * h))
+
+    def geometry(self):
+        return self.viewport_geometry(self.client_geometry())
+
+    def frame_geometry(self):
+        rect = wintypes.RECT()
+        # DWMWA_EXTENDED_FRAME_BOUNDS excludes the invisible resize border.
+        get_attribute = ctypes.windll.dwmapi.DwmGetWindowAttribute
+        get_attribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        if get_attribute(self.hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect)) != 0:
+            raise RuntimeError("无法获取 WGC 窗口边框范围")
+        return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
 
     def stop_requested(self):
         return bool(self.user.GetAsyncKeyState(0x77) & 0x8000)  # F8
 
-    def guard(self, expected=None):
+    def check_stop(self):
         check = getattr(self, "check_cancel", None)
         if check:
             check()
         if self.stop_requested():
             raise InterruptedError("F8 stop requested")
+
+    def guard(self, expected=None):
+        self.check_stop()
         if self.user.GetForegroundWindow() != self.hwnd:
             raise InterruptedError("Target window lost focus; stopped before input")
         geometry = self.geometry()
@@ -87,6 +110,42 @@ class GameWindow:
         x, y, w, h = self.geometry()
         with mss.mss() as screen:
             return np.array(screen.grab({"left": x, "top": y, "width": w, "height": h}))[:, :, :3].copy()
+
+    @contextmanager
+    def wgc(self):
+        self.check_stop()
+        self.client_geometry()
+        with WgcCapture(self.hwnd) as capture:
+            def grab():
+                client = self.client_geometry()
+                bounds = self.frame_geometry()
+                image = capture.grab(self.check_stop)
+                if client != self.client_geometry() or bounds != self.frame_geometry():
+                    raise RuntimeError("WGC 取帧时窗口位置或尺寸变化，请重新获取画面")
+                if image.shape[:2] == (client[3], client[2]):
+                    source_x, source_y = client[:2]
+                elif image.shape[:2] == (bounds[3], bounds[2]):
+                    source_x, source_y = bounds[:2]
+                else:
+                    raise RuntimeError("WGC 帧尺寸与窗口范围不一致，请重新获取或切换到前台兼容（mss）")
+                x, y, width, height = self.viewport_geometry(client)
+                x, y = x - source_x, y - source_y
+                if x < 0 or y < 0 or not width or not height or x + width > image.shape[1] or y + height > image.shape[0]:
+                    raise RuntimeError("WGC 帧未覆盖完整游戏区域")
+                image = image[y:y + height, x:x + width].copy()
+                if not image.any():
+                    raise RuntimeError("WGC 返回黑帧，请恢复窗口或切换到前台兼容（mss）")
+                return image
+
+            yield grab
+
+    def snapshot(self, backend):
+        if backend == "wgc":
+            with self.wgc() as grab:
+                return grab()
+        time.sleep(5)
+        self.guard()
+        return self.capture()
 
     def click(self, point, expected):
         import pyautogui

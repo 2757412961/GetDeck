@@ -28,6 +28,8 @@ def main():
     run.add_argument("--window", required=True); run.add_argument("--profile", required=True)
     run.add_argument("--output", default="automation/local/run"); run.add_argument("--execute", action="store_true")
     run.add_argument("--max-frames", type=int, default=0)
+    for command in (capture, run):
+        command.add_argument("--backend", choices=("mss", "wgc"), default="mss", help="截图后端，WGC 用于获取画面或观察")
     args = parser.parse_args()
     if args.command == "gui":
         from .desktop import launch
@@ -37,16 +39,17 @@ def main():
         print(json.dumps(list_windows(), ensure_ascii=False, indent=2)); return
     if args.command == "run":
         from .runtime import run
-        run(load_profile(args.profile), args.window, args.output, args.execute, args.max_frames); return
+        if args.execute and args.backend == "wgc":
+            parser.error("--execute 仅支持 --backend mss")
+        run(load_profile(args.profile), args.window, args.output, args.execute, args.max_frames,
+            capture_backend=args.backend); return
     if args.command == "capture":
         from .window import GameWindow
         import cv2
-        import time
         window = GameWindow(args.window, load_profile())
-        print("5 秒后截图，请将目标模拟器切到前台。", flush=True)
-        time.sleep(5)
-        window.guard()
-        frame = window.capture()
+        if args.backend == "mss":
+            print("5 秒后截图，请将目标模拟器切到前台。", flush=True)
+        frame = window.snapshot(args.backend)
         target = Path(args.output); target.parent.mkdir(parents=True, exist_ok=True)
         cv2.imencode(".png", frame)[1].tofile(str(target)); return
     import cv2

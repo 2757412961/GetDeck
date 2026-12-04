@@ -128,6 +128,11 @@ class ConsoleWindow(QMainWindow):
         controls.addWidget(QLabel("画面来源"))
         self.windows = QComboBox(); self.windows.setMinimumWidth(220); self.windows.addItem("选择模拟器窗口…", None); controls.addWidget(self.windows, 1)
         self.refresh_button = self._button("刷新", self.refresh_windows, controls, "quiet")
+        self.capture_backend = QComboBox()
+        self.capture_backend.addItem("窗口采集（WGC）", "wgc")
+        self.capture_backend.addItem("前台兼容（mss）", "mss")
+        self.capture_backend.setToolTip("用于获取画面和观察。自动打牌使用前台兼容模式。")
+        controls.addWidget(self.capture_backend)
         self.capture_button = self._button("获取画面", self.capture_window, controls)
         self.open_button = self._button("导入截图", self.open_image, controls, "quiet")
         outer.addWidget(source)
@@ -287,12 +292,17 @@ class ConsoleWindow(QMainWindow):
     def capture_window(self):
         target = self.windows.currentData()
         if not target: return
-        self.status.setText("5 秒后获取画面")
-        self.notice.setText("请在 5 秒内把目标模拟器切到前台。获取完成后可回到本控制台校准。")
+        backend = self.capture_backend.currentData()
+        if backend == "wgc":
+            self.status.setText("正在获取窗口画面 · WGC")
+            self.notice.setText("请保持模拟器窗口未最小化。")
+        else:
+            self.status.setText("5 秒后获取画面")
+            self.notice.setText("请在 5 秒内把目标模拟器切到前台。获取完成后可回到本控制台校准。")
         def capture():
             from .window import GameWindow
             window = GameWindow(target["title"], load_profile(), hwnd=target["hwnd"])
-            time.sleep(5); window.guard(); return window.capture()
+            return window.snapshot(backend)
         self._task("capture", capture)
 
     def open_image(self):
@@ -535,12 +545,14 @@ class ConsoleWindow(QMainWindow):
             self.session_failed(f"无法建立运行记录：{error}")
             return
         self.log(f"本次记录：{output}")
-        self.session = SessionThread(self.model.profile, target, output, execute, self)
+        backend = "mss" if execute else self.capture_backend.currentData()
+        self.session = SessionThread(self.model.profile, target, output, execute, self, capture_backend=backend)
         self.session.frame.connect(self.on_frame); self.session.event.connect(self.on_event)
         self.session.failed.connect(self.session_failed); self.session.finished.connect(self.thread_finished)
         self._threads.add(self.session)
         self.status.setText("初始化引擎 · " + ("执行模式" if execute else "仅观察"))
-        self.notice.setText("初始化后请将模拟器切回前台。F8 可停止；窗口失焦时不会继续点击。")
+        self.notice.setText("WGC 观察中可切回控制台，请保持模拟器窗口未最小化。F8 可停止。" if backend == "wgc" else
+                            "初始化后请将模拟器切回前台。F8 可停止，窗口失焦时不会继续点击。")
         self.log("启动" + ("执行" if execute else "观察") + "：" + target["title"])
         self._refresh_buttons(); self.session.start()
 
@@ -548,7 +560,8 @@ class ConsoleWindow(QMainWindow):
         if not self.session: return
         if self.session.control.paused.is_set():
             self.session.control.resume(); self.pause_button.setText("暂停")
-            self.notice.setText("继续前会重新读取画面，请切回模拟器。")
+            self.notice.setText("继续前会重新读取窗口画面。" if self.session.capture_backend == "wgc" else
+                                "继续前会重新读取画面，请切回模拟器。")
         elif self.session.control.pause():
             self.pause_button.setText("继续"); self.status.setText("正在暂停")
         else:
@@ -566,6 +579,10 @@ class ConsoleWindow(QMainWindow):
             self.notice.setText(event["reason"])
         key = event.get("event")
         if key == "waiting-focus": self.status.setText("等待模拟器前台")
+        elif key == "waiting-frame":
+            self.status.setText("等待 WGC 新帧"); self.notice.setText(event["reason"])
+        elif key == "frame-received":
+            self.status.setText("仅观察中"); self.notice.setText(event["reason"])
         elif key == "paused": self.status.setText("已暂停")
         elif key == "stopped": self.status.setText("已停止"); self.notice.setText(event.get("reason", "已停止"))
         elif key in ("focused", "ready", "resumed"):
@@ -619,7 +636,8 @@ class ConsoleWindow(QMainWindow):
         self.observe_button.setEnabled(idle and target)
         self.execute_button.setEnabled(idle and not conditions)
         self.pause_button.setEnabled(active and not self._closing); self.stop_button.setEnabled(active)
-        for widget in (self.windows, self.refresh_button, self.open_button, self.load_button, self.mode, self.target, self.phase_color, self.reviewed): widget.setEnabled(idle)
+        for widget in (self.windows, self.capture_backend, self.refresh_button, self.open_button, self.load_button,
+                       self.mode, self.target, self.phase_color, self.reviewed): widget.setEnabled(idle)
         self.capture_button.setEnabled(idle and target)
         for widget in (self.viewport_button, self.layout_button, self.analyze_button, self.save_button): widget.setEnabled(idle and self.model.source is not None)
 

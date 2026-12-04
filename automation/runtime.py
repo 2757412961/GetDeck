@@ -1,5 +1,6 @@
 import json
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from .bridge import NodeBridge
@@ -9,25 +10,29 @@ from .executor import Executor
 from .tracker import Tracker
 from .vision import Vision, write_report
 from .window import GameWindow
+from .wgc import WgcFrameTimeout
 from .session import calibration_issue
 from .control import SessionCancelled
 
 
-def run(profile, title, output, execute=False, max_frames=0, *, control=None, on_frame=None, on_event=None, target_hwnd=None, startup_delay=5):
+def run(profile, title, output, execute=False, max_frames=0, *, control=None, on_frame=None, on_event=None,
+        target_hwnd=None, startup_delay=5, capture_backend="mss"):
     from .session import RunReport
+    if execute and capture_backend == "wgc":
+        raise ValueError("自动打牌需使用前台兼容（mss）")
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    with RunReport(output, title, execute) as report:
+    with RunReport(output, title, execute) as report, ExitStack() as resources:
         def publish(event):
             report.record(event)
             if on_event:
                 on_event(event)
         return _run(profile, title, output, execute, max_frames, control, on_frame,
-                    publish, target_hwnd, startup_delay)
+                    publish, target_hwnd, startup_delay, capture_backend, resources)
 
 
 def _run(profile, title, output, execute, max_frames, control, on_frame, on_event,
-         target_hwnd, startup_delay):
+         target_hwnd, startup_delay, capture_backend, resources):
     window = GameWindow(title, profile, hwnd=target_hwnd) if target_hwnd is not None else GameWindow(title, profile)
     if control:
         window.check_cancel = control.check
@@ -62,10 +67,13 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                 print(line, flush=True); log.write(line + "\n"); log.flush()
                 if on_event:
                     on_event(event)
-            emit({"event": "ready", "mode": "execute" if execute else "observe-only", "window": window.title})
-            emit({"event": "countdown", "seconds": startup_delay, "reason": "请将模拟器切到前台；F8 可停止"})
-            (control.sleep if control else time.sleep)(startup_delay)
-            waiting_focus = False
+            grab_window = resources.enter_context(window.wgc()) if capture_backend == "wgc" else None
+            emit({"event": "ready", "mode": "execute" if execute else "observe-only", "window": window.title,
+                  "captureBackend": capture_backend})
+            if not grab_window:
+                emit({"event": "countdown", "seconds": startup_delay, "reason": "请将模拟器切到前台；F8 可停止"})
+                (control.sleep if control else time.sleep)(startup_delay)
+            waiting_focus, waiting_frame = False, False
             while not max_frames or count < max_frames:
                 if control:
                     control.check()
@@ -75,7 +83,7 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                     if window.stop_requested():
                         control.stop("F8 停止")
                         control.check()
-                    if not window.is_foreground():
+                    if not grab_window and not window.is_foreground():
                         unreadable_since = rule_wait_since = None
                         if execute and awaiting:
                             raise InterruptedError("等待动作确认时窗口失焦，已停止执行")
@@ -87,8 +95,22 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                     if waiting_focus:
                         emit({"event": "focused", "mode": "execute" if execute else "observe-only"})
                         waiting_focus = False
-                window.guard()
-                image = window.capture()
+                if grab_window:
+                    try:
+                        image = grab_window()
+                    except WgcFrameTimeout as error:
+                        if not count:
+                            raise
+                        if not waiting_frame:
+                            emit({"event": "waiting-frame", "reason": str(error)})
+                            waiting_frame = True
+                        continue
+                    if waiting_frame:
+                        emit({"event": "frame-received", "reason": "WGC 已恢复取帧"})
+                        waiting_frame = False
+                else:
+                    window.guard()
+                    image = window.capture()
                 result = vision.analyze(image)
                 knowledge.update(result)
                 result["cardKnowledge"] = knowledge.snapshot()

@@ -28,10 +28,11 @@ class SessionThread(QThread):
     event = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, profile, target, output, execute, parent=None):
+    def __init__(self, profile, target, output, execute, parent=None, *, capture_backend="mss"):
         super().__init__(parent)
         self.profile = copy.deepcopy(profile)
         self.target, self.output, self.execute = dict(target), output, execute
+        self.capture_backend = capture_backend
         self.control = SessionControl()
 
     def run(self):
@@ -39,7 +40,7 @@ class SessionThread(QThread):
             from .runtime import run
             run(self.profile, self.target["title"], self.output, self.execute,
                 control=self.control, on_frame=self.frame.emit, on_event=self.event.emit,
-                target_hwnd=self.target["hwnd"])
+                target_hwnd=self.target["hwnd"], capture_backend=self.capture_backend)
         except Exception as error:
             if not self.control.stopped.is_set():
                 self.failed.emit(str(error))
