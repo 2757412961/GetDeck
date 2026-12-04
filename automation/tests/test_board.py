@@ -151,6 +151,7 @@ class BoardTests(unittest.TestCase):
         profile["layout"] = {"items": {k: {"source": "manual"} for k in ("extraDeck", "phaseButton", "selfMonster", "selfSpell")}}
         from automation.tests.test_automation import placement_rows
         profile["slots"] = placement_rows(profile)
+        profile["layout"]["items"]["activationCard"] = {"source": "manual"}
         frame = {"stable": True, "cards": [entry("opponentSpell", None)],
                  "hud": {"selfLp": 8000, "opponentLp": 8000, "turnNumber": 1,
                          "turnPlayer": "self", "phase": "main1", "chainPending": False, "winner": None}}

@@ -29,8 +29,8 @@ class CardKnowledgeTests(unittest.TestCase):
     def test_identity_is_matched_by_cid_and_base_stats_do_not_replace_visual_state(self):
         bridge = FakeBridge()
         knowledge = self.knowledge(bridge)
-        frame = {"cards": [{"cardId": 4007, "name": "wrong OCR name"}, {"cardId": None},
-                           {"cardId": 4007}, {"cardId": 4007, "faceUp": False}]}
+        frame = {"cards": [{"cardId": None}, {"cardId": 4007, "faceUp": False}],
+                 "promptCards": [{"cardId": 4007, "name": "wrong OCR name"}, {"cardId": 4007}]}
         original = copy.deepcopy(frame)
         knowledge.update(frame)
         self.wait_for(lambda: "4007" in knowledge.snapshot())
@@ -59,6 +59,7 @@ class CardKnowledgeTests(unittest.TestCase):
             profile["layout"] = {"items": {key: {"source": "manual"} for key in
                                            ("extraDeck", "phaseButton", "selfMonster", "selfSpell")}}
             profile["slots"] = placement_rows(profile)
+            profile["layout"]["items"]["activationCard"] = {"source": "manual"}
             frame = observation([detection(4007)])
             window = Mock(); window.title = "test"
             window.geometry.return_value = (0, 0, 1920, 1080)

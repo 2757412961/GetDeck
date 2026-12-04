@@ -1,5 +1,4 @@
 import base64
-import difflib
 import json
 import re
 
@@ -197,6 +196,11 @@ class Vision:
         return self.ocr.read(crop(image, rect), (x, y))
 
     def analyze(self, image):
+        from .duel_rules import activation_buttons
+
+        tokens = self.texts(image)
+        prompt = activation_buttons(tokens, self.profile, image.shape)
+        prompt_cards = self.activation_cards(image) if prompt else []
         detections = self.detector.detect(image)
         # Both sides need magnified detection; enemy artwork may face the other player.
         regions = ("hand", "selfMonster", "selfSpell", "selfField", "opponentMonster", "opponentSpell",
@@ -217,6 +221,8 @@ class Vision:
                         continue
                     if all(overlap(item["box"], d["box"]) < 0.5 for d in detections):
                         detections.append(item)
+        # Do not treat a dialog thumbnail as a card on the board.
+        detections = [item for item in detections if not any(overlap(item["box"], card["box"]) >= 0.3 for card in prompt_cards)]
         for item in detections:
             item.update(classify_zone(item["box"], image.shape, self.profile))
             rotations = [0]
@@ -226,11 +232,10 @@ class Vision:
                 if b[2] - b[0] > b[3] - b[1]:
                     rotations.extend([90, 270])
             item.update(self.recognizer.identify(image, item["box"], rotations=rotations))
-        tokens = self.texts(image)
         thumb = cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (160, 90))
         difference = float(np.mean(cv2.absdiff(thumb, self.previous))) if self.previous is not None else None
         self.previous = thumb
-        result = {"size": [image.shape[1], image.shape[0]], "cards": detections, "texts": tokens,
+        result = {"size": [image.shape[1], image.shape[0]], "cards": detections, "texts": tokens, "promptCards": prompt_cards,
                   "stable": difference is not None and difference < self.profile["stableDifference"], "difference": difference,
                   "hud": self.hud(image, tokens)}
         result["publicField"] = self.public_board.observe(result)
@@ -269,25 +274,26 @@ class Vision:
                 "turnPlayer": None if color is None else "self" if color == self.profile["selfPhaseColor"] else "opponent",
                 "chainPending": bool(re.search(r"CHAIN\s*\d|连锁\s*\d|連鎖\s*\d", all_text, re.I)), "winner": winner}
 
-    def card_in_dialog(self, image, card_id, name, exclude=()):
-        tokens = self.texts(image, "dialog")
-        # OCR is an additional signal; require the card's name rather than effect text fragments.
-        candidates = [t for t in tokens if len(normalize(t["text"])) >= 3
-                      and difflib.SequenceMatcher(None, normalize(name), normalize(t["text"])).ratio() >= 0.88]
-        candidates = [t for t in candidates if all(overlap(t["box"], b) < 0.2 for b in exclude)]
-        if candidates:
-            return max(candidates, key=lambda t: t["score"])["box"]
-        rect = self.profile["regions"]["dialog"]
-        left, top, _, _ = pixels(rect, image.shape)
-        panel = crop(image, rect)
-        for d in self.detector.detect(panel):
-            result = self.recognizer.identify(panel, d["box"])
-            d["box"] = [d["box"][0] + left, d["box"][1] + top, d["box"][2] + left, d["box"][3] + top]
-            if any(overlap(d["box"], b) >= 0.2 for b in exclude):
-                continue
-            if result["cardId"] == card_id:
-                return d["box"]
-        return None
+    def _cards_in_region(self, image, region, exclude=()):
+        left, top, right, bottom = pixels(self.profile["regions"][region], image.shape)
+        panel = image[top:bottom, left:right]
+        if not panel.size:
+            return
+        for detection in self.detector.detect(panel):
+            x1, y1, x2, y2 = detection["box"]
+            box = [x1 + left, y1 + top, x2 + left, y2 + top]
+            if not any(overlap(box, used) >= 0.2 for used in exclude):
+                yield {**self.recognizer.identify(panel, detection["box"]), "box": box}
+
+    def activation_cards(self, image):
+        source = self.profile.get("layout", {}).get("items", {}).get("activationCard", {}).get("source")
+        if source != "manual" or "activationCard" not in self.profile["regions"]:
+            return []
+        return list(self._cards_in_region(image, "activationCard"))
+
+    def card_in_dialog(self, image, card_id, exclude=()):
+        return next((card["box"] for card in self._cards_in_region(image, "dialog", exclude)
+                     if card["cardId"] == card_id), None)
 
     def close(self):
         self.recognizer.close()

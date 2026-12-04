@@ -30,6 +30,7 @@ DEFAULT = {
         "opponentLp": [0.77, 0.01, 0.99, 0.12],
         "detail": [0, 0.05, 0.30, 0.75],
         "dialog": [0.12, 0.12, 0.89, 0.84],
+        "activationCard": [0.30, 0.22, 0.50, 0.52],
     },
     "points": {"extraDeck": [0.15, 0.91], "phaseButton": [0.82, 0.47]},
     "menu": {
@@ -84,6 +85,7 @@ def validate_profile(value):
                            "warnings": ["双方场地区域已扩展，请重新校准后执行"]}
     if value.get("version") != 2:
         raise ValueError("Unsupported profile version")
+    value["regions"].setdefault("activationCard", copy.deepcopy(DEFAULT["regions"]["activationCard"]))
     for key in DEFAULT["regions"]:
         rect = value["regions"][key]
         if len(rect) != 4 or not (0 <= rect[0] < rect[2] <= 1 and 0 <= rect[1] < rect[3] <= 1):

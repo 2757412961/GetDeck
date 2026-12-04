@@ -21,6 +21,8 @@ def calibration_issue(profile):
         if (len(row) != 5 or len({tuple(cell.get("center", ())) for cell in row}) != 5
                 or any(cell.get("source") not in ("edges", "grid-fit", "manual") for cell in row)):
             return "请定位并核对己方怪兽区及魔陷区的逐格位置"
+    if profile.get("layout", {}).get("items", {}).get("activationCard", {}).get("source") != "manual":
+        return "请用发动提示截图框选提示内的卡图位置并保存校准"
     return ""
 
 

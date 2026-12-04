@@ -6,8 +6,8 @@ import cv2
 import numpy as np
 
 from .config import crop, pixels
-from .duel_rules import (ACTIVATION_PROMPT, CHAIN_LABEL, effect_dialog, in_dialog, observe_window,
-                         prompt_names, selection_visible, unique_button)
+from .duel_rules import (ACTIVATION_PROMPT, CHAIN_LABEL, activation_buttons, activation_card_id, in_dialog,
+                         observe_window, selection_visible, unique_button)
 from .vision import normalize, overlap
 
 
@@ -61,7 +61,7 @@ class Executor:
                 raise RuntimeError("选卡期间出现新的发动提示")
             box = None
             if selection_visible(tokens, self.profile, frame.shape, purpose):
-                box = self.vision.card_in_dialog(frame, card_id, self.tracker.names[card_id], exclude=exclude)
+                box = self.vision.card_in_dialog(frame, card_id, exclude=exclude)
             if box:
                 self.click(center(box), f"Recognized card selection: {card_id}")
                 return box
@@ -70,7 +70,7 @@ class Executor:
             return None
         raise RuntimeError(f"Expected selection card not recognized: {card_id}")
 
-    def _action_frame(self, state, prompt_name=None):
+    def _action_frame(self, state, prompt_card_id=None):
         image = self.frame()
         tokens = self.vision.texts(image)
         hud = self.vision.hud(image, tokens)
@@ -78,12 +78,12 @@ class Executor:
                 or any(CHAIN_LABEL.search(t["text"]) for t in tokens)
                 or any(hud.get(key) != state[key] for key in ("turnNumber", "turnPlayer", "phase"))):
             raise RuntimeError("回合、阶段或连锁状态已变化，停止当前动作")
-        if prompt_name is not None:
-            choices = effect_dialog(tokens, self.profile, image.shape, prompt_name)
-            if choices is None:
-                raise RuntimeError("具名发动提示已变化或无法确认")
+        if prompt_card_id is not None:
+            choices = activation_buttons(tokens, self.profile, image.shape)
+            if choices is None or activation_card_id(self.vision.activation_cards(image)) != prompt_card_id:
+                raise RuntimeError("发动提示的来源卡图已变化或无法确认")
             return image, tokens, choices
-        window = observe_window(hud, tokens, self.profile, image.shape, {}, None)
+        window = observe_window(hud, tokens, self.profile, image.shape)
         if window["kind"] != "no-visible-prompt":
             raise RuntimeError("菜单核验时出现其他提示，停止当前动作")
         return image, tokens, None
@@ -94,19 +94,19 @@ class Executor:
         self.deadline = time.monotonic() + self.profile["maxActionSeconds"]
         self.prepared = None
         kind = action["kind"]
-        prompt_name = None
+        prompt_card_id = None
         if state.get("promptPending"):
             key = "no" if kind == "declineEffect" else "yes"
             source = self.tracker.card(action["cardInstanceId"])
-            prompt_name = prompt_names(source["cardId"], self.tracker.names)
-        fresh, _, _ = self._action_frame(state, prompt_name)
-        if prompt_name is not None:
-            pass
+            prompt_card_id = source["cardId"]
+            _, tokens, choices = self._action_frame(state, prompt_card_id)
         elif kind == "endTurn":
+            self._action_frame(state)
             point = self.profile["points"]["phaseButton"]
             self.click((point[0] * self.geometry[2], point[1] * self.geometry[3]), "Open phase selector")
             key = "endTurn"
         else:
+            fresh, _, _ = self._action_frame(state)
             instance = action.get("cardInstanceId")
             if self.tracker.card(instance)["zone"] == "extra":
                 p = self.profile["points"]["extraDeck"]
@@ -127,13 +127,14 @@ class Executor:
                 self.click(center(box), "Open recognized source card")
             key = {"specialSummon": "specialSummon", "normalSummon": "normalSummon",
                    "xyzSummon": "specialSummon", "setSpell": "setSpell"}.get(kind, "activate")
-        _, tokens, choices = self._action_frame(state, prompt_name)
+        if prompt_card_id is None:
+            _, tokens, choices = self._action_frame(state)
         item = choices[key] if choices else unique_button(tokens, self.profile["menu"][key])
         if not item:
             raise RuntimeError(f"Cannot verify legal action in current UI: {key}")
         self.prepared = {"action": copy.deepcopy(action), "button": item, "key": key,
                          "state": {k: state[k] for k in ("turnNumber", "turnPlayer", "phase")},
-                         "promptName": prompt_name}
+                         "promptCardId": prompt_card_id}
         return True
 
     def _field_selection(self, instance, purpose, optional=False):
@@ -189,7 +190,7 @@ class Executor:
         prepared, self.prepared = self.prepared, None
         if not prepared or prepared["action"] != action:
             raise RuntimeError("Action was not visually prepared")
-        _, tokens, choices = self._action_frame(prepared["state"], prepared["promptName"])
+        _, tokens, choices = self._action_frame(prepared["state"], prepared["promptCardId"])
         key = prepared["key"]
         item = choices[key] if choices else unique_button(tokens, self.profile["menu"][key])
         if item is None or overlap(item["box"], prepared["button"]["box"]) < 0.5:
@@ -199,7 +200,10 @@ class Executor:
         kind, effect = action["kind"], action.get("effect")
         if kind == "declineEffect":
             frame = self.frame()
-            evidence["declined"] = effect_dialog(self.vision.texts(frame), self.profile, frame.shape, prepared["promptName"]) is None
+            tokens = self.vision.texts(frame)
+            hud = self.vision.hud(frame, tokens)
+            evidence["declined"] = (all(hud.get(key) == value for key, value in prepared["state"].items())
+                                    and observe_window(hud, tokens, self.profile, frame.shape)["kind"] == "no-visible-prompt")
         elif kind == "endTurn":
             # A subsequent prompt can give either player a response before the turn changes.
             return evidence
@@ -245,7 +249,7 @@ class Executor:
             frame = self.frame()
             tokens = self.vision.texts(frame)
             hud = self.vision.hud(frame, tokens)
-            if (observe_window(hud, tokens, self.profile, frame.shape, {}, None)["kind"] != "no-visible-prompt"
+            if (observe_window(hud, tokens, self.profile, frame.shape)["kind"] != "no-visible-prompt"
                     or self.vision.recognizer.identify(frame, box)["cardId"] != self.tracker.card(target_id)["cardId"]):
                 raise RuntimeError("无法在当前窗口核验待查看的超量怪兽")
             self.click(center(box), "Inspect XYZ materials")
@@ -257,7 +261,7 @@ class Executor:
                     or not any(re.search(r"超量素材|エクシーズ素材|xyzmaterials", normalize(t["text"]), re.I) for t in panel)):
                 raise RuntimeError("无法确认当前打开的是超量素材列表")
             excluded = [pixels(self.profile["regions"][key], frame.shape) for key in ("selfGrave", "selfBanished")]
-            if self.vision.card_in_dialog(frame, cid, self.tracker.names[cid], exclude=excluded) is None:
+            if self.vision.card_in_dialog(frame, cid, exclude=excluded) is None:
                 raise RuntimeError("Attached material could not be visually verified")
             evidence["materialVerified"] = action["cardInstanceId"]
             self.button("closeMaterials")
@@ -278,14 +282,14 @@ class Executor:
             self._field_selection(action["tributeInstanceId"], "tribute")
             self.button("atk", purpose="stat")
             self.button("confirm", timeout=1, optional=True, purpose="stat")
-            # Require the resulting named burn prompt; absence of chain text alone proves nothing.
-            source_name = prompt_names(11076, self.tracker.names)
+            # Confirm the actual No.43 thumbnail in the resulting activation prompt.
             while True:
                 frame = self.frame()
                 tokens = self.vision.texts(frame)
                 if any(int(m[1]) > 1 for t in tokens if (m := CHAIN_LABEL.search(t["text"]))):
                     raise RuntimeError("Unexpected chain while resolving Wok")
-                if effect_dialog(tokens, self.profile, frame.shape, source_name):
+                if (activation_buttons(tokens, self.profile, frame.shape)
+                        and activation_card_id(self.vision.activation_cards(frame)) == 11076):
                     break
                 time.sleep(0.15)
             evidence["namedTrigger"] = "manipulatorBurn"

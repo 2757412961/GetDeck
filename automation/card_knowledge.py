@@ -86,7 +86,7 @@ class CardKnowledge:
         if not self.enabled or self.closed.is_set():
             return
         with self.lock:
-            for card in result.get("cards", []):
+            for card in (*result.get("cards", ()), *result.get("promptCards", ())):
                 cid = card.get("cardId")
                 if type(cid) is not int or cid <= 0 or card.get("faceUp") is False:
                     continue

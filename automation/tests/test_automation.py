@@ -225,6 +225,27 @@ class InputGuardsTests(unittest.TestCase):
             executor.execute(action)
         window.click.assert_not_called()
 
+    def test_prompt_card_change_after_verification_blocks_response_click(self):
+        window = Mock()
+        window.guard.return_value = (0, 0, 1920, 1080)
+        window.capture.return_value = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        vision = Mock()
+        vision.texts.return_value = [
+            {"text": text, "box": box, "score": 1} for text, box in (
+                ("是否发动效果？", [480, 400, 690, 426]), ("是", [500, 480, 530, 507]), ("否", [620, 480, 650, 507]))]
+        tracker = Tracker()
+        state, _ = tracker.observe(observation([]))
+        state["promptPending"] = True
+        vision.hud.return_value = state
+        vision.activation_cards.return_value = [{"cardId": 11076}]
+        executor = Executor(window, vision, tracker, load_profile())
+        action = {"id": "burn", "kind": "activateEffect", "cardInstanceId": "11076:0", "effect": "manipulatorBurn"}
+        self.assertTrue(executor.probe(action, state))
+        vision.activation_cards.return_value = [{"cardId": 9575}]
+        with self.assertRaisesRegex(RuntimeError, "来源卡图"):
+            executor.execute(action)
+        window.click.assert_not_called()
+
     def test_wrong_selection_prompt_cannot_click_matching_card(self):
         window = Mock()
         window.capture.return_value = np.zeros((1080, 1920, 3), dtype=np.uint8)
@@ -290,6 +311,7 @@ class BridgeTests(unittest.TestCase):
         profile["cardKnowledge"] = {"enabled": False}
         profile["layout"] = {"items": {k: {"source": "manual"} for k in ("extraDeck", "phaseButton", "selfMonster", "selfSpell")}}
         profile["slots"] = placement_rows(profile)
+        profile["layout"]["items"]["activationCard"] = {"source": "manual"}
         window = Mock(); window.title = "test emulator"
         window.geometry.return_value = (0, 0, 1920, 1080); window.guard.return_value = (0, 0, 1920, 1080)
         window.capture.return_value = np.zeros((1080, 1920, 3), dtype=np.uint8)

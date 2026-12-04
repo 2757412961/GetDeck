@@ -16,9 +16,6 @@ EFFECT_PROMPTS = {
 ACTIVATION_PROMPT = re.compile(r"(?:是否(?:要)?|要|可以|请选择|請選擇)(?:连锁|連鎖)?(?:发动|發動)|(?:发动|發動).{0,30}(?:效果吗|效果嗎)")
 SELECTION_PROMPT = re.compile(r"(?:请选择|請選擇|選択してください|^select(?:a|the|up|one))", re.I)
 CHAIN_LABEL = re.compile(r"(?:chain|连锁|連鎖)\s*([1-9]\d*)", re.I)
-PROMPT_ALIASES = {
-    11076: ("编号43 魂魄傀儡鬼", "编号43 灵魂人偶", "No.43 魂魄傀儡鬼ソウル・マリオネッター"),
-}
 SELECTION_SUBJECTS = {
     "extra-deck": r"额外(?:卡组|牌组)|額外(?:卡組|牌組)|extradeck",
     "summon": r"(?:特殊|超量)召[唤喚]|specialsummon|xyzsummon",
@@ -43,40 +40,24 @@ def in_dialog(tokens, profile, shape):
             and top <= (t["box"][1] + t["box"][3]) / 2 <= bottom]
 
 
-def effect_dialog(tokens, profile, shape, names):
-    """Require an activation question naming the whole card inside the dialog."""
+def activation_buttons(tokens, profile, shape):
+    """Read the prompt type and buttons without interpreting any card name."""
     dialog = in_dialog(tokens, profile, shape)
     yes = unique_button(dialog, profile["menu"]["yes"])
     no = unique_button(dialog, profile["menu"]["no"])
-    if not yes or not no or not names:
+    if not yes or not no:
         return None
-    wanted = {normalize(name) for name in names if name}
-    # OCR may split a question and card title across nearby lines above its buttons.
     buttons_top = min(yes["box"][1], no["box"][1])
-    captions = [t for t in dialog if t["box"][3] <= buttons_top]
-    for question in captions:
-        caption = normalize(question["text"])
-        if not ACTIVATION_PROMPT.search(caption):
-            continue
-        qx, qy, qr, qb = question["box"]
-        max_gap = max(1, qb - qy) * 2
-        prefix, _, suffix = re.split(r"(发动|發動)", caption, maxsplit=1)
-        title = re.sub(r"(?:的)?(?:[①②③④]?(?:效果|卡片))?(?:吗|嗎)?$", "", suffix)
-        if title in wanted or prefix in wanted:
-            return {"yes": yes, "no": no}
-        if title:
-            continue
-        for candidate in captions:
-            x, y, right, bottom = candidate["box"]
-            if (normalize(candidate["text"]) in wanted
-                    and max(x, qx) <= min(right, qr) + max_gap
-                    and max(y, qy) <= min(bottom, qb) + max_gap):
-                return {"yes": yes, "no": no}
+    if any(t["box"][3] <= buttons_top and ACTIVATION_PROMPT.search(normalize(t["text"])) for t in dialog):
+        return {"yes": yes, "no": no}
     return None
 
 
-def prompt_names(card_id, names):
-    return (names.get(card_id), *PROMPT_ALIASES.get(card_id, ()))
+def activation_card_id(cards):
+    if len(cards) != 1:
+        return None
+    value = cards[0].get("cardId")
+    return value if type(value) is int and value > 0 else None
 
 
 def selection_visible(tokens, profile, shape, purpose):
@@ -91,20 +72,21 @@ def check(status, reason):
     return {"status": status, "reason": reason}
 
 
-def observe_window(state, tokens, profile, shape, names, bindings):
+def observe_window(state, tokens, profile, shape, bindings=None, prompt_cards=()):
     """Describe visible UI evidence without inferring priority from phase or generic buttons."""
     if state.get("chainPending") is not False or any(CHAIN_LABEL.search(t["text"]) for t in tokens):
         return {"kind": "chain-or-unknown"}
     dialog = in_dialog(tokens, profile, shape)
     text = {normalize(t["text"]) for t in tokens}
-    if bindings:
+    card_id = activation_card_id(prompt_cards)
+    if bindings and card_id is not None and activation_buttons(tokens, profile, shape):
         sources = {c["instanceId"]: c for c in state["cards"]}
         candidates = []
         for key, effect in set(EFFECT_PROMPTS.values()):
             instance = bindings.get(key)
             source = sources.get(instance)
-            if source and effect_dialog(tokens, profile, shape, prompt_names(source["cardId"], names)):
-                candidates.append({"kind": "named-effect", "sourceInstanceId": instance, "effect": effect})
+            if source and source["cardId"] == card_id:
+                candidates.append({"kind": "card-effect", "sourceInstanceId": instance, "effect": effect})
         if len(candidates) == 1:
             return candidates[0]
     labels = profile["menu"]
@@ -134,11 +116,11 @@ def check_action(state, action):
     source = cards.get(source_id)
     if kind != "endTurn" and (not source or source.get("owner") != "self"):
         return check("rejected", "来源卡片实例或控制方不匹配")
-    if window["kind"] == "named-effect":
+    if window["kind"] == "card-effect":
         effect = "wokActivate" if kind == "activateSpell" and "tributeInstanceId" in action else action.get("effect")
         if (kind not in ("activateEffect", "declineEffect", "activateSpell")
                 or source_id != window["sourceInstanceId"] or effect != window["effect"]):
-            return check("wait", "先处理当前具名效果提示")
+            return check("wait", "先处理当前卡图对应的效果提示")
     elif not own_turn:
         return check("wait", "等待带来源卡片的对手回合响应提示")
 
@@ -170,11 +152,11 @@ def check_action(state, action):
             return check("rejected", "效果来源卡片或区域不匹配")
         if source.get("negated") is True:
             return check("rejected", "来源效果已被无效，当前路线停止")
-        if effect in ("ascendedSearch", "attachUtopiforce", "manipulatorBurn") and window["kind"] != "named-effect":
-            return check("wait", "等待该诱发效果的具名提示")
+        if effect in ("ascendedSearch", "attachUtopiforce", "manipulatorBurn") and window["kind"] != "card-effect":
+            return check("wait", "等待可核对来源卡图的诱发效果提示")
         if effect == "numeronBoost" and (not own_turn or phase not in ("main1", "main2")):
             return check("rejected", "源数龙起动效果需要己方主要阶段")
-    elif kind != "declineEffect" or window["kind"] != "named-effect":
+    elif kind != "declineEffect" or window["kind"] != "card-effect":
         return check("unsupported", "当前动作不在规则检查范围内")
 
     return check("probe", "可核验当前操作菜单")

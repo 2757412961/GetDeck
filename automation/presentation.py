@@ -7,6 +7,7 @@ REGIONS = {
     "opponentField": "对方场地区", "opponentGrave": "对方墓地", "opponentBanished": "对方除外区",
     "extraMonsterLeft": "共享额外区 · 左", "extraMonsterRight": "共享额外区 · 右",
     "phase": "回合 / 阶段", "selfLp": "我方 LP", "opponentLp": "对方 LP", "detail": "卡片详情面板", "dialog": "选择弹窗",
+    "activationCard": "发动提示卡图",
     "extraDeck": "额外牌组点击点", "phaseButton": "阶段按钮点击点", "unknown": "区域未知",
 }
 STEPS = DEFAULT_ROUTE["steps"]

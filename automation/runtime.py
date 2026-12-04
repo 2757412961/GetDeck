@@ -119,13 +119,14 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                     if not execute:
                         emit({"frame": count, "status": "observed", "state": state})
                     else:
-                        evidence_window = observe_window(state, result.get("texts", []), profile, image.shape, tracker.names, bindings)
+                        evidence_window = observe_window(state, result.get("texts", []), profile, image.shape,
+                                                         bindings, result.get("promptCards", ()))
                         state["duelWindow"] = evidence_window
                         window_kind = evidence_window["kind"]
-                        named_effect = window_kind == "named-effect"
-                        state["promptPending"] = window_kind in ("unknown-prompt", "named-effect")
-                        state["responseWindow"] = named_effect
-                        if named_effect:
+                        card_effect = window_kind == "card-effect"
+                        state["promptPending"] = window_kind in ("unknown-prompt", "card-effect")
+                        state["responseWindow"] = card_effect
+                        if card_effect:
                             state["prompt"] = {"sourceInstanceId": evidence_window["sourceInstanceId"],
                                                "effect": evidence_window["effect"]}
                         if window_kind == "chain-or-unknown" and state.get("chainPending") is False:
@@ -151,9 +152,9 @@ def _run(profile, title, output, execute, max_frames, control, on_frame, on_even
                                     verified = offer
                                     state["legalActions"] = [offer]
                                     rule_check = None
-                            elif proposal["status"] == "wait" and (named_effect or plan["step"] in EFFECT_PROMPTS
+                            elif proposal["status"] == "wait" and (card_effect or plan["step"] in EFFECT_PROMPTS
                                                                    or state["turnPlayer"] == "opponent"):
-                                rule_check = check("wait", "等待当前路线允许的阶段或具名效果提示")
+                                rule_check = check("wait", "等待当前路线允许的阶段或可核对来源卡图的效果提示")
                         if rule_check:
                             emit({"frame": count, "ruleCheck": rule_check})
                             if rule_check["status"] == "rejected":
