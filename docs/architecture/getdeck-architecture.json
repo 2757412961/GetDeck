@@ -1,0 +1,426 @@
+{
+  "schema_version": 1,
+  "mode": "architecture",
+  "template_type": "architecture",
+  "style": 1,
+  "text_policy": "strict",
+  "width": 1600,
+  "height": 980,
+  "title": "GetDeck 系统架构",
+  "subtitle": "网页端识别卡组截图，Windows Pilot 观察对局并运行固定路线",
+  "containers": [
+    {
+      "id": "browser",
+      "x": 28,
+      "y": 205,
+      "width": 532,
+      "height": 425,
+      "label": "网页端 · 浏览器内运行",
+      "fill": "#f8fbff",
+      "stroke": "#bfd5f2"
+    },
+    {
+      "id": "pilot",
+      "x": 872,
+      "y": 205,
+      "width": 698,
+      "height": 550,
+      "label": "GetDeck Pilot · Windows 本地运行",
+      "fill": "#f7fbfa",
+      "stroke": "#b9dfd5"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "upload",
+      "x": 286,
+      "y": 121,
+      "width": 244,
+      "height": 64,
+      "kind": "rect",
+      "label": "卡组截图 / YDK",
+      "sublabel": "截图识别 · YDK 直接解析",
+      "fill": "#f5f2fa",
+      "stroke": "#bdb0d4",
+      "flat": true
+    },
+    {
+      "id": "ui",
+      "x": 286,
+      "y": 264,
+      "width": 244,
+      "height": 64,
+      "kind": "rect",
+      "label": "卡组工作台",
+      "sublabel": "Next.js 静态导出 / React",
+      "fill": "#edf5ff",
+      "stroke": "#8cb7ea",
+      "flat": true
+    },
+    {
+      "id": "assets",
+      "x": 56,
+      "y": 389,
+      "width": 178,
+      "height": 64,
+      "kind": "rect",
+      "label": "模型加载",
+      "sublabel": "CDN 下载 · Cache API",
+      "fill": "#edf5ff",
+      "stroke": "#8cb7ea",
+      "flat": true
+    },
+    {
+      "id": "browser-vision",
+      "x": 286,
+      "y": 389,
+      "width": 244,
+      "height": 64,
+      "kind": "rect",
+      "label": "浏览器视觉识别",
+      "sublabel": "ONNX Web 检测 → WASM 匹配",
+      "fill": "#edf5ff",
+      "stroke": "#8cb7ea",
+      "flat": true
+    },
+    {
+      "id": "result",
+      "x": 286,
+      "y": 530,
+      "width": 244,
+      "height": 64,
+      "kind": "rect",
+      "label": "卡组结果",
+      "sublabel": "修正、导出 YDK、分享图 / 二维码",
+      "fill": "#edf5ff",
+      "stroke": "#8cb7ea",
+      "flat": true
+    },
+    {
+      "id": "history",
+      "x": 56,
+      "y": 530,
+      "width": 178,
+      "height": 64,
+      "kind": "rect",
+      "label": "历史记录",
+      "sublabel": "IndexedDB 保存识别结果",
+      "fill": "#edf5ff",
+      "stroke": "#8cb7ea",
+      "flat": true
+    },
+    {
+      "id": "web-api",
+      "x": 286,
+      "y": 655,
+      "width": 244,
+      "height": 64,
+      "kind": "rect",
+      "label": "网页外部服务",
+      "sublabel": "卡组码、卡片查询与卡图",
+      "fill": "#f5f2fa",
+      "stroke": "#bdb0d4",
+      "flat": true
+    },
+    {
+      "id": "resources",
+      "x": 591,
+      "y": 389,
+      "width": 250,
+      "height": 64,
+      "kind": "rect",
+      "label": "共用模型、卡库与算法",
+      "sublabel": "YOLO · 卡片哈希库 · Rust WASM",
+      "fill": "#f0f7e9",
+      "stroke": "#a6c88a",
+      "flat": true
+    },
+    {
+      "id": "game",
+      "x": 1260,
+      "y": 121,
+      "width": 278,
+      "height": 64,
+      "kind": "rect",
+      "label": "Windows 模拟器 / 游戏窗口",
+      "sublabel": "对局画面与鼠标输入",
+      "fill": "#f5f2fa",
+      "stroke": "#bdb0d4",
+      "flat": true
+    },
+    {
+      "id": "desktop",
+      "x": 1260,
+      "y": 389,
+      "width": 278,
+      "height": 64,
+      "kind": "rect",
+      "label": "桌面控制台 / CLI",
+      "sublabel": "PySide6 预览、校准、启动与停止",
+      "fill": "#eaf7f2",
+      "stroke": "#84c8b7",
+      "flat": true
+    },
+    {
+      "id": "capture",
+      "x": 1260,
+      "y": 264,
+      "width": 278,
+      "height": 64,
+      "kind": "rect",
+      "label": "GameWindow 窗口采集",
+      "sublabel": "WGC / mss 观察 · 前台 mss 执行",
+      "fill": "#eaf7f2",
+      "stroke": "#84c8b7",
+      "flat": true
+    },
+    {
+      "id": "vision",
+      "x": 904,
+      "y": 389,
+      "width": 264,
+      "height": 64,
+      "kind": "rect",
+      "label": "Pilot 视觉识别",
+      "sublabel": "ONNX CPU · RapidOCR · Node 哈希",
+      "fill": "#eaf7f2",
+      "stroke": "#84c8b7",
+      "flat": true
+    },
+    {
+      "id": "runtime",
+      "x": 904,
+      "y": 530,
+      "width": 264,
+      "height": 64,
+      "kind": "rect",
+      "label": "Python 会话与局面跟踪",
+      "sublabel": "Runtime · Tracker · 规则检查",
+      "fill": "#eaf7f2",
+      "stroke": "#84c8b7",
+      "flat": true
+    },
+    {
+      "id": "strategy",
+      "x": 904,
+      "y": 655,
+      "width": 264,
+      "height": 64,
+      "kind": "rect",
+      "label": "Node 固定路线策略",
+      "sublabel": "逐行 JSON · 给出并确认语义动作",
+      "fill": "#fff2e7",
+      "stroke": "#e4b58f",
+      "flat": true
+    },
+    {
+      "id": "executor",
+      "x": 1260,
+      "y": 530,
+      "width": 278,
+      "height": 64,
+      "kind": "rect",
+      "label": "Executor 操作执行",
+      "sublabel": "执行单步动作 · 核验菜单和目标",
+      "fill": "#fff2e7",
+      "stroke": "#e4b58f",
+      "flat": true
+    },
+    {
+      "id": "records",
+      "x": 1260,
+      "y": 655,
+      "width": 278,
+      "height": 64,
+      "kind": "rect",
+      "label": "本地配置与会话记录",
+      "sublabel": "校准、截图与 JSON / JSONL 日志",
+      "fill": "#eaf7f2",
+      "stroke": "#84c8b7",
+      "flat": true
+    },
+    {
+      "id": "knowledge",
+      "x": 904,
+      "y": 798,
+      "width": 264,
+      "height": 64,
+      "kind": "rect",
+      "label": "百鸽资料 · 外部服务",
+      "sublabel": "Pilot 通过本地 STDIO MCP 查询",
+      "fill": "#f5f2fa",
+      "stroke": "#bdb0d4",
+      "flat": true
+    }
+  ],
+  "arrows": [
+    {
+      "id": "upload-ui",
+      "source": "upload",
+      "target": "ui",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read"
+    },
+    {
+      "id": "ui-browser-vision",
+      "source": "ui",
+      "target": "browser-vision",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read",
+      "label": "截图"
+    },
+    {
+      "id": "assets-browser-vision",
+      "source": "assets",
+      "target": "browser-vision",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "data"
+    },
+    {
+      "id": "browser-vision-result",
+      "source": "browser-vision",
+      "target": "result",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read",
+      "label": "卡片 ID"
+    },
+    {
+      "id": "result-history",
+      "source": "result",
+      "target": "history",
+      "source_port": "left",
+      "target_port": "right",
+      "flow": "data"
+    },
+    {
+      "id": "result-web-api",
+      "source": "result",
+      "target": "web-api",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read",
+      "label": "HTTPS"
+    },
+    {
+      "id": "resources-browser-vision",
+      "source": "resources",
+      "target": "browser-vision",
+      "source_port": "left",
+      "target_port": "right",
+      "flow": "data"
+    },
+    {
+      "id": "resources-vision",
+      "source": "resources",
+      "target": "vision",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "data"
+    },
+    {
+      "id": "game-capture",
+      "source": "game",
+      "target": "capture",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read"
+    },
+    {
+      "id": "capture-vision",
+      "source": "capture",
+      "target": "vision",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read"
+    },
+    {
+      "id": "desktop-runtime",
+      "source": "desktop",
+      "target": "runtime",
+      "source_port": "left",
+      "target_port": "right",
+      "flow": "control"
+    },
+    {
+      "id": "vision-runtime",
+      "source": "vision",
+      "target": "runtime",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read",
+      "label": "卡片与界面状态"
+    },
+    {
+      "id": "runtime-strategy",
+      "source": "runtime",
+      "target": "strategy",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "control",
+      "label": "执行模式"
+    },
+    {
+      "id": "runtime-executor",
+      "source": "runtime",
+      "target": "executor",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "control",
+      "label": ""
+    },
+    {
+      "id": "executor-game",
+      "source": "executor",
+      "target": "game",
+      "source_port": "right",
+      "target_port": "right",
+      "flow": "feedback",
+      "label": "鼠标输入"
+    },
+    {
+      "id": "runtime-records",
+      "source": "runtime",
+      "target": "records",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "data"
+    },
+    {
+      "id": "knowledge-runtime",
+      "source": "knowledge",
+      "target": "runtime",
+      "source_port": "left",
+      "target_port": "left",
+      "flow": "feedback"
+    }
+  ],
+  "legend_orientation": "horizontal",
+  "legend_x": 36,
+  "legend_y": 904,
+  "legend_locked": false,
+  "legend": [
+    {
+      "flow": "read",
+      "label": "输入与处理"
+    },
+    {
+      "flow": "data",
+      "label": "资源与存储"
+    },
+    {
+      "flow": "control",
+      "label": "执行与控制"
+    },
+    {
+      "flow": "feedback",
+      "label": "回读与反馈"
+    }
+  ],
+  "footer": "Pilot 执行仅支持固定霍普 FTK 路线，尚未完成模拟器实战整局验证。",
+  "footer_x": 36,
+  "footer_y": 953
+}

@@ -1,0 +1,397 @@
+{
+  "schema_version": 1,
+  "mode": "architecture",
+  "template_type": "architecture",
+  "style": 1,
+  "text_policy": "strict",
+  "width": 1200,
+  "height": 1010,
+  "title": "GetDeck Pilot · 系统架构",
+  "subtitle": "本地观察与执行 · 从窗口画面到动作结果确认",
+  "containers": [
+    {
+      "id": "pilot",
+      "x": 25,
+      "y": 209,
+      "width": 1150,
+      "height": 620,
+      "label": "Pilot 本地进程",
+      "fill": "#f8fbfe",
+      "stroke": "#c5d6ea"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "user",
+      "x": 60,
+      "y": 120,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "用户",
+      "sublabel": "选窗口、校准、启动 / 暂停 / 停止",
+      "fill": "#f2f4f7",
+      "stroke": "#aab5c5",
+      "flat": true
+    },
+    {
+      "id": "game",
+      "x": 835,
+      "y": 120,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "Windows 模拟器 / 游戏窗口",
+      "sublabel": "提供对局画面 · 接收前台鼠标输入",
+      "fill": "#f2f4f7",
+      "stroke": "#aab5c5",
+      "flat": true
+    },
+    {
+      "id": "ui",
+      "x": 60,
+      "y": 268,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "PySide6 桌面控制台",
+      "sublabel": "通过 Qt 信号显示画面、识别与事件",
+      "fill": "#ecf4ff",
+      "stroke": "#8db8e9",
+      "flat": true
+    },
+    {
+      "id": "runtime",
+      "x": 445,
+      "y": 268,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "Python 会话调度",
+      "sublabel": "Runtime · SessionControl",
+      "fill": "#ecf4ff",
+      "stroke": "#8db8e9",
+      "flat": true
+    },
+    {
+      "id": "capture",
+      "x": 835,
+      "y": 268,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "GameWindow 窗口采集",
+      "sublabel": "观察 WGC / mss · 执行前台 mss",
+      "fill": "#eaf7f2",
+      "stroke": "#8ac8b2",
+      "flat": true
+    },
+    {
+      "id": "profile",
+      "x": 60,
+      "y": 415,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "本地校准配置",
+      "sublabel": "游戏区域与点击坐标 · 由会话加载",
+      "fill": "#f7f5ff",
+      "stroke": "#bdb0df",
+      "flat": true
+    },
+    {
+      "id": "tracker",
+      "x": 445,
+      "y": 415,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "Tracker 局面跟踪",
+      "sublabel": "关联卡片实例 · 更新回合、阶段与 LP",
+      "fill": "#eaf7f2",
+      "stroke": "#8ac8b2",
+      "flat": true
+    },
+    {
+      "id": "vision",
+      "x": 835,
+      "y": 415,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "Vision · YOLO + RapidOCR",
+      "sublabel": "检测卡框、读取提示、阶段与 LP",
+      "fill": "#eaf7f2",
+      "stroke": "#8ac8b2",
+      "flat": true
+    },
+    {
+      "id": "knowledge",
+      "x": 60,
+      "y": 710,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "后台卡片资料",
+      "sublabel": "本地 MCP STDIO · 按卡片 ID 缓存",
+      "fill": "#f7f5ff",
+      "stroke": "#bdb0df",
+      "flat": true
+    },
+    {
+      "id": "strategy",
+      "x": 445,
+      "y": 562,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "Node 固定路线策略",
+      "sublabel": "提议操作 · 生成动作 · 确认结果",
+      "fill": "#fff1e4",
+      "stroke": "#e3b286",
+      "flat": true
+    },
+    {
+      "id": "hash",
+      "x": 835,
+      "y": 562,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "Node 卡图哈希进程",
+      "sublabel": "输入卡图裁片 · Rust WASM 匹配本地卡库",
+      "fill": "#eaf7f2",
+      "stroke": "#8ac8b2",
+      "flat": true
+    },
+    {
+      "id": "records",
+      "x": 445,
+      "y": 120,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "本地会话记录",
+      "sublabel": "截图 · events.jsonl · summary.json",
+      "fill": "#f7f5ff",
+      "stroke": "#bdb0df",
+      "flat": true
+    },
+    {
+      "id": "probe",
+      "x": 445,
+      "y": 710,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "Executor.probe 菜单核验",
+      "sublabel": "按策略提议核对来源卡和可用菜单",
+      "fill": "#fff1e4",
+      "stroke": "#e3b286",
+      "flat": true
+    },
+    {
+      "id": "execute",
+      "x": 835,
+      "y": 710,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "Executor.execute 动作执行",
+      "sublabel": "选素材、目标和落点 · 逐步核验界面",
+      "fill": "#fff1e4",
+      "stroke": "#e3b286",
+      "flat": true
+    },
+    {
+      "id": "ygocdb",
+      "x": 60,
+      "y": 874,
+      "width": 285,
+      "height": 68,
+      "kind": "rect",
+      "label": "百鸽资料服务",
+      "sublabel": "异步补充卡片文本与基础属性",
+      "fill": "#f2f4f7",
+      "stroke": "#aab5c5",
+      "flat": true
+    }
+  ],
+  "arrows": [
+    {
+      "id": "user-ui",
+      "source": "user",
+      "target": "ui",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "control"
+    },
+    {
+      "id": "ui-runtime",
+      "source": "ui",
+      "target": "runtime",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "control"
+    },
+    {
+      "id": "runtime-capture",
+      "source": "runtime",
+      "target": "capture",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "control",
+      "label": "调度采集"
+    },
+    {
+      "id": "game-capture",
+      "source": "game",
+      "target": "capture",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read"
+    },
+    {
+      "id": "capture-vision",
+      "source": "capture",
+      "target": "vision",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read",
+      "label": "裁剪画面"
+    },
+    {
+      "id": "vision-tracker",
+      "source": "vision",
+      "target": "tracker",
+      "source_port": "left",
+      "target_port": "right",
+      "flow": "read",
+      "label": "识别结果"
+    },
+    {
+      "id": "vision-hash",
+      "source": "vision",
+      "target": "hash",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "read"
+    },
+    {
+      "id": "profile-runtime",
+      "source": "profile",
+      "target": "runtime",
+      "source_port": "right",
+      "target_port": "bottom",
+      "flow": "data"
+    },
+    {
+      "id": "ygocdb-knowledge",
+      "source": "ygocdb",
+      "target": "knowledge",
+      "source_port": "left",
+      "target_port": "left",
+      "flow": "feedback"
+    },
+    {
+      "id": "knowledge-tracker",
+      "source": "knowledge",
+      "target": "tracker",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "feedback"
+    },
+    {
+      "id": "tracker-strategy",
+      "source": "tracker",
+      "target": "strategy",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "control",
+      "label": "执行模式 · 逐行 JSON"
+    },
+    {
+      "id": "strategy-probe",
+      "source": "strategy",
+      "target": "probe",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "control"
+    },
+    {
+      "id": "strategy-execute",
+      "source": "strategy",
+      "target": "execute",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "control",
+      "label": "单步动作"
+    },
+    {
+      "id": "execute-game",
+      "source": "execute",
+      "target": "game",
+      "source_port": "right",
+      "target_port": "right",
+      "flow": "feedback",
+      "label": "鼠标输入"
+    },
+    {
+      "id": "runtime-records",
+      "source": "runtime",
+      "target": "records",
+      "source_port": "top",
+      "target_port": "bottom",
+      "flow": "data"
+    },
+    {
+      "id": "hash-vision",
+      "source": "hash",
+      "target": "vision",
+      "source_port": "top",
+      "target_port": "bottom",
+      "flow": "feedback",
+      "label": "候选 / 哈希距离"
+    },
+    {
+      "id": "probe-strategy",
+      "source": "probe",
+      "target": "strategy",
+      "source_port": "top",
+      "target_port": "bottom",
+      "flow": "feedback",
+      "label": "菜单证据"
+    },
+    {
+      "id": "runtime-ui",
+      "source": "runtime",
+      "target": "ui",
+      "source_port": "left",
+      "target_port": "right",
+      "flow": "feedback",
+      "label": "Qt 信号"
+    }
+  ],
+  "legend_orientation": "horizontal",
+  "legend_x": 40,
+  "legend_y": 975,
+  "legend_locked": false,
+  "legend": [
+    {
+      "flow": "read",
+      "label": "画面与局面"
+    },
+    {
+      "flow": "control",
+      "label": "控制与执行"
+    },
+    {
+      "flow": "data",
+      "label": "配置与记录"
+    },
+    {
+      "flow": "feedback",
+      "label": "异步资料与反馈"
+    }
+  ]
+}
